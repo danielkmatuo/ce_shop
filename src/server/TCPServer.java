@@ -8,8 +8,6 @@ import java.net.ServerSocket;
 import java.net.Socket;
 
 public class TCPServer extends Thread {
-    public static int serverPort = args[0];    
-
     Socket client;
 
     public TCPServer(Socket client) {
@@ -23,7 +21,7 @@ public class TCPServer extends Thread {
             BufferedReader br = new BufferedReader(new InputStreamReader(client.getInputStream()));
             DataOutputStream out = new DataOutputStream(client.getOutputStream());
         ) {
-            //TODO: Write the ClientHandler class business logic and add it here 
+            //TODO: Escrever a logica em ClientHandler.java e colocar aqui 
         } catch (IOException e) {
             e.printStackTrace();
         } 
@@ -31,6 +29,8 @@ public class TCPServer extends Thread {
 
     //Starts the server and runs the business logic
     public static void main(String args[]) {
+        int serverPort = Integer.parseInt(args[0]);
+
         try(ServerSocket server = new ServerSocket(serverPort)) {
             while (true) {
                 System.out.println("Waiting for connection at port " + serverPort + ".");
@@ -46,6 +46,8 @@ public class TCPServer extends Thread {
 
                 worker.start();
             }
-        }
+        } catch (IOException e) {
+            e.printStackTrace();
+        } 
     }
 }
