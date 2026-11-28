@@ -13,19 +13,24 @@ public class TCPClient {
                 DataOutputStream writer = new DataOutputStream(s.getOutputStream());
                 BufferedReader reader = new BufferedReader(new InputStreamReader(s.getInputStream()))
         ) {
-            BufferedReader userInput = new BuferredReader(new InputStreamReader(System.in));
+            BufferedReader userInput = new BufferedReader(new InputStreamReader(System.in));
             String sentence;
 
             System.out.print("CLIENT$ ");
             sentence = userInput.readLine().toUpperCase();
 
-            while (!sentence.equals("EXIT")) {
+            while (sentence != null && !sentence.equals("EXIT")) {
                 writer.writeBytes(sentence + "\n");
                 String response = reader.readLine();
 
+                if (response == null) {
+                    System.out.println("Server disconnected");
+                    break;
+                }
+
                 System.out.println("SERVER: " + response);
                 System.out.print("CLIENT$ ");
-                sentence = userInput.readLine();
+                sentence = userInput.readLine().toUpperCase();
             }
 
             writer.writeBytes("EXIT\n");
