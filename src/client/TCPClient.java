@@ -30,7 +30,7 @@ public class TCPClient {
 
                 System.out.println("SERVER: " + response);
                 System.out.print("CLIENT$ ");
-                sentence = userInput.readLine();
+                sentence = userInput.readLine().toUpperCase();
             }
 
             writer.writeBytes("EXIT\n");
