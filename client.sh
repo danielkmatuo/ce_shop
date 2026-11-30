@@ -10,4 +10,4 @@ trap 'rm -rf "$BUILD_DIR"' EXIT
 
 javac -d "$BUILD_DIR" -sourcepath src src/client/*.java
 
-java -cp "$BUILD_DIR" client.TCPClient "$@"
+java -cp "$BUILD_DIR" client.ShopClient "$@"
