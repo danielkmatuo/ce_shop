@@ -1,23 +1,35 @@
 @echo off
 setlocal
 
-pushd "%~dp0" || exit /b 1
+cd /d "%~dp0"
 
-set "BUILD_DIR=%TEMP%\ce_shop-server-%RANDOM%-%RANDOM%"
-set "RC=1"
+if not defined ZK_HOME (
+    echo Please configure ZK_HOME.
+    exit /b 1
+)
 
-mkdir "%BUILD_DIR%" || goto done
+if not exist "%ZK_HOME%\lib\" (
+    echo Invalid ZooKeeper installation.
+    exit /b 1
+)
 
-javac -d "%BUILD_DIR%" -sourcepath src src\server\TCPServer.java src\server\ClientHandler.java
+set "BUILD_DIR=%TEMP%\ce_shop_server_%RANDOM%_%RANDOM%"
+mkdir "%BUILD_DIR%" || exit /b 1
 
-if errorlevel 1 goto cleanup
+javac -cp "%ZK_HOME%\lib\*" ^
+      -d "%BUILD_DIR%" ^
+      -sourcepath src ^
+      src\server\ShopServer.java
 
-java -cp "%BUILD_DIR%" server.TCPServer %*
-set "RC=%ERRORLEVEL%"
+set "RESULT=%ERRORLEVEL%"
+if not "%RESULT%"=="0" goto cleanup
+
+java -cp "%BUILD_DIR%;%ZK_HOME%\lib\*" ^
+     -Djava.rmi.server.hostname=localhost ^
+     server.ShopServer %*
+
+set "RESULT=%ERRORLEVEL%"
 
 :cleanup
 rmdir /s /q "%BUILD_DIR%"
-
-:done
-popd
-exit /b %RC%
+exit /b %RESULT%
