@@ -1,23 +1,23 @@
 @echo off
 setlocal
 
-pushd "%~dp0" || exit /b 1
+cd /d "%~dp0"
 
-set "BUILD_DIR=%TEMP%\ce_shop-client-%RANDOM%-%RANDOM%"
-set "RC=1"
+set "BUILD_DIR=%TEMP%\ce_shop_client_%RANDOM%_%RANDOM%"
+mkdir "%BUILD_DIR%" || exit /b 1
 
-mkdir "%BUILD_DIR%" || goto done
+javac -d "%BUILD_DIR%" ^
+      -sourcepath src ^
+      src\client\ShopClient.java
 
-javac -d "%BUILD_DIR%" -sourcepath src src\client\TCPClient.java
+set "RESULT=%ERRORLEVEL%"
+if not "%RESULT%"=="0" goto cleanup
 
-if errorlevel 1 goto cleanup
+java -cp "%BUILD_DIR%" ^
+     client.ShopClient %*
 
-java -cp "%BUILD_DIR%" client.TCPClient %*
-set "RC=%ERRORLEVEL%"
+set "RESULT=%ERRORLEVEL%"
 
 :cleanup
 rmdir /s /q "%BUILD_DIR%"
-
-:done
-popd
-exit /b %RC%
+exit /b %RESULT%

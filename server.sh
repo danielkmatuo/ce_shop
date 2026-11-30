@@ -4,10 +4,20 @@ set -e
 
 cd "$(dirname "$0")"
 
+if [ -z "$ZK_HOME" ] || [ ! -d "$ZK_HOME/lib" ]; then
+    echo "Please configure ZK_HOME."
+    exit 1
+fi
+
 BUILD_DIR=$(mktemp -d)
 
 trap 'rm -rf "$BUILD_DIR"' EXIT
 
-javac -d "$BUILD_DIR" -sourcepath src src/server/*.java
+javac -cp "$ZK_HOME/lib/*" \
+      -d "$BUILD_DIR" \
+      -sourcepath src \
+      src/server/ShopServer.java
 
-java -cp "$BUILD_DIR" server.TCPServer "$@"
+java -cp "$BUILD_DIR:$ZK_HOME/lib/*" \
+     -Djava.rmi.server.hostname=localhost \
+     server.ShopServer "$@"
