@@ -3,7 +3,7 @@ package client;
 import java.io.*;
 import java.net.*;
 
-public class TCPClient {
+public class ShopClient {
     public static void main(String args[]) throws Exception {
         String hostname = args[0];
         int port = Integer.parseInt(args[1]);

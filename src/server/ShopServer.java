@@ -48,7 +48,6 @@ public class ShopServer implements Shop {
     }
 
     public static void main(String[] args) throws Exception {
-
         String zkAddress = args[0];
         int rmiPort = Integer.parseInt(args[1]);
 
