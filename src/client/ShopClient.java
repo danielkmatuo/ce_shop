@@ -26,7 +26,7 @@ public class ShopClient {
         );
 
         System.out.println("Connected to Shop Server.");
-        System.out.println("Commands: LIST, EXIT");
+        System.out.println("Commands: LIST, GET <id>, EXIT");
 
         while (true) {
             System.out.print("CLIENT$ ");
@@ -46,6 +46,15 @@ public class ShopClient {
                     for (Product p : products) {
                         System.out.println(p);
                     }
+                    break;
+
+                case "GET":
+                    if (parts.length != 2) {
+                        System.out.println("Usage: GET <id>");
+                        break;
+                    }
+
+                    System.out.println(shop.getProduct(parts[1]));
                     break;
 
                 case "EXIT":
