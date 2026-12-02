@@ -9,6 +9,8 @@ import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.ZooDefs.Ids;
 
+import server.ZkUtils;
+
 public class Catalog {
     private final ZooKeeper zk;
 
@@ -20,8 +22,8 @@ public class Catalog {
     }
 
     public void initialize() throws KeeperException, InterruptedException, IOException {
-        ZkUtils.createIfAbsent(ROOT, new byte[0]);
-        ZkUtils.createIfAbsent(PRODUCTS, new byte[0]);
+        ZkUtils.createIfAbsent(zk, ROOT, new byte[0]);
+        ZkUtils.createIfAbsent(zk, PRODUCTS, new byte[0]);
 
         List<Product> initialProducts = List.of(
             new Product("001", "Keyboard", 15000, 10),
@@ -30,14 +32,14 @@ public class Catalog {
         );
 
         for (Product p : initialProducts) {
-            createIfAbsent(PRODUCTS + "/" + p.id(), ZkUtils.serialize(p));
+            ZkUtils.createIfAbsent(zk, PRODUCTS + "/" + p.id(), ZkUtils.serialize(p));
         }
     }
 
     public Product getProduct(String id) throws KeeperException, InterruptedException, IOException, ClassNotFoundException {
         byte[] data = zk.getData(PRODUCTS + "/" + id, false, null);
 
-        return ZkUtils.deserialize(data);
+        return ZkUtils.deserialize(data, Product.class);
     }
     public List<Product> listProducts() throws KeeperException, InterruptedException, IOException, ClassNotFoundException {
         List<Product> products = new ArrayList<>();
