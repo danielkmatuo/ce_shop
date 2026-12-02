@@ -2,7 +2,10 @@ package server;
 
 import shared.Shop;
 import shared.Product;
+import shared.Cart;
+import shared.CartSnapshot;
 
+import java.util.UUID;
 import java.util.List;
 import java.rmi.RemoteException;
 import java.rmi.registry.Registry;
@@ -14,15 +17,17 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.zookeeper.ZooKeeper;
+
 import org.apache.zookeeper.Watcher;
 
 public class ShopServer implements Shop {
-
     private final Catalog catalog;
+    private final CartStore cartStore; 
     private final AtomicInteger nextClientNumber = new AtomicInteger(1);
 
-    public ShopServer(Catalog catalog) {
+    public ShopServer(Catalog catalog, CartStore cartStore) {
         this.catalog = catalog;
+        this.cartStore = cartStore;
     }
 
     @Override
@@ -54,6 +59,40 @@ public class ShopServer implements Shop {
         return nextClientNumber.getAndIncrement();
     }
 
+    @Override
+    public void connect(UUID clientId) throws RemoteException {
+        try {
+            cartStore.createCart(clientId);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("Interrupted", e);
+        } catch (Exception e) {
+            throw new RemoteException("Could not initialize cart", e);
+        }
+    }
+
+    @Override
+    public CartSnapshot getCart(UUID clientId) throws RemoteException {
+        try {
+            Cart cart = cartStore.getCart(clientId);
+
+            long totalCents = 0;
+
+            for (var item : cart.items().entrySet()) {
+                Product product = catalog.getProduct(item.getKey());
+
+                totalCents += (long) product.priceCents() * item.getValue();
+            }
+
+            return new CartSnapshot(cart, totalCents);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("Interrupted", e);
+        } catch (Exception e) {
+            throw new RemoteException("Could not retrieve cart", e);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         String zkAddress = args[0];
         int rmiPort = Integer.parseInt(args[1]);
@@ -78,7 +117,10 @@ public class ShopServer implements Shop {
             Catalog catalog = new Catalog(zk);
             catalog.initialize();
 
-            ShopServer server = new ShopServer(catalog);
+            CartStore cartStore = new CartStore(zk);
+            cartStore.initialize();
+
+            ShopServer server = new ShopServer(catalog, cartStore);
 
             Shop stub = (Shop) UnicastRemoteObject.exportObject(server, 0);
 
