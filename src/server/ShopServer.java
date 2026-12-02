@@ -17,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.zookeeper.ZooKeeper;
+import org.apache.zookeeper.KeeperException;
 
 import org.apache.zookeeper.Watcher;
 
@@ -44,11 +45,20 @@ public class ShopServer implements Shop {
 
     @Override
     public Product getProduct(String id) throws RemoteException {
+        if (id == null || !id.matches("[0-9]+")) {
+            return null;
+        }
+
         try {
             return catalog.getProduct(id);
+
+        } catch (KeeperException.NoNodeException e) {
+            return null;
+
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
             throw new RemoteException("Interrupted", e);
+
         } catch (Exception e) {
             throw new RemoteException("Could not retrieve product", e);
         }
