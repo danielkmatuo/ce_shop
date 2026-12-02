@@ -47,29 +47,41 @@ public class ShopClient {
                 break;
             }
 
+            if (command.isBlank()) {
+                continue;
+            }
+
             String[] parts = command.trim().split("\\s+");
 
-            switch (parts[0].toUpperCase()) {
+            try {
+                switch (parts[0].toUpperCase()) {
 
-                case "LIST":
-                    List<Product> products = shop.listProducts();
+                    case "LIST":
+                        List<Product> products = shop.listProducts();
 
-                    for (Product p : products) {
-                        System.out.println(p);
-                    }
-                    break;
+                        for (Product p : products) {
+                            System.out.println(p);
+                        }
 
-                case "GET":
-                    if (parts.length != 2) {
-                        System.out.println("Usage: GET <id>");
                         break;
-                    }
 
-                    System.out.println(shop.getProduct(parts[1]));
-                    break;
+                    case "GET":
+                        if (parts.length != 2) {
+                            System.out.println("Usage: GET <id>");
+                            break;
+                        }
 
-                case "CART":
-                    try {
+                        Product product = shop.getProduct(parts[1]);
+
+                        if (product == null) {
+                            System.out.println("Product not found: " + parts[1]);
+                        } else {
+                            System.out.println(product);
+                        }
+
+                        break;
+
+                    case "CART":
                         CartSnapshot snapshot = shop.getCart(clientId);
 
                         if (snapshot.cart().items().isEmpty()) {
@@ -81,18 +93,20 @@ public class ShopClient {
                             System.out.printf("%s x%d%n", item.getKey(), item.getValue());
                         }
 
-                        System.out.printf("Total: R$ %d.%02d%n", snapshot.totalCents() / 100, snapshot.totalCents() % 100);
-                    } catch (RemoteException e) {
-                        System.out.println("Could not retrieve cart.");
-                    }
+                        System.out.printf(
+                            "Total: R$ %d.%02d%n", snapshot.totalCents() / 100, snapshot.totalCents() % 100);
 
-                    break;
+                        break;
 
-                case "EXIT":
-                    return;
+                    case "EXIT":
+                        return;
 
-                default:
-                    System.out.println("Unknown command.");
+                    default:
+                        System.out.println("Unknown command.");
+                }
+
+            } catch (RemoteException e) {
+                System.out.println("Request failed: " + e.getMessage());
             }
         }
     }
