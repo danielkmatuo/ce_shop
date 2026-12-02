@@ -1,41 +1,68 @@
 package client;
 
-import java.io.*;
-import java.net.*;
+import shared.Shop;
+import shared.Product;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.rmi.registry.Registry;
+import java.rmi.registry.LocateRegistry;
+import java.util.List;
 
 public class ShopClient {
-    public static void main(String args[]) throws Exception {
+
+    public static void main(String[] args) throws Exception {
+
         String hostname = args[0];
         int port = Integer.parseInt(args[1]);
 
-        try (
-                Socket s = new Socket(hostname, port);
-                DataOutputStream writer = new DataOutputStream(s.getOutputStream());
-                BufferedReader reader = new BufferedReader(new InputStreamReader(s.getInputStream()))
-        ) {
-            BufferedReader userInput = new BufferedReader(new InputStreamReader(System.in));
-            String sentence;
+        Registry registry =
+            LocateRegistry.getRegistry(hostname, port);
 
+        Shop shop = (Shop) registry.lookup("Shop");
+
+        BufferedReader input = new BufferedReader(
+            new InputStreamReader(System.in)
+        );
+
+        System.out.println("Connected to Shop Server.");
+        System.out.println("Commands: LIST, GET <id>, EXIT");
+
+        while (true) {
             System.out.print("CLIENT$ ");
-            sentence = userInput.readLine().toUpperCase();
+            String command = input.readLine();
 
-            while (sentence != null && !sentence.equals("EXIT")) {
-                writer.writeBytes(sentence + "\n");
-                String response = reader.readLine();
-
-                if (response == null) {
-                    System.out.println("Server disconnected");
-                    break;
-                }
-
-                System.out.println("SERVER: " + response);
-                System.out.print("CLIENT$ ");
-                sentence = userInput.readLine().toUpperCase();
+            if (command == null) {
+                break;
             }
 
-            writer.writeBytes("EXIT\n");
-        } catch (IOException e) {
-            e.printStackTrace();
+            String[] parts = command.trim().split("\\s+");
+
+            switch (parts[0].toUpperCase()) {
+
+                case "LIST":
+                    List<Product> products = shop.listProducts();
+
+                    for (Product p : products) {
+                        System.out.println(p);
+                    }
+                    break;
+
+                case "GET":
+                    if (parts.length != 2) {
+                        System.out.println("Usage: GET <id>");
+                        break;
+                    }
+
+                    System.out.println(shop.getProduct(parts[1]));
+                    break;
+
+                case "EXIT":
+                    return;
+
+                default:
+                    System.out.println("Unknown command.");
+            }
         }
     }
 }
