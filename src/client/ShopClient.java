@@ -21,6 +21,9 @@ public class ShopClient {
 
         Shop shop = (Shop) registry.lookup("Shop");
 
+        int clientNumber = shop.registerClient();
+        String clientName = "CLIENT " + clientNumber;
+
         BufferedReader input = new BufferedReader(
             new InputStreamReader(System.in)
         );
@@ -29,7 +32,7 @@ public class ShopClient {
         System.out.println("Commands: LIST, GET <id>, EXIT");
 
         while (true) {
-            System.out.print("CLIENT$ ");
+            System.out.print(clientName + "$ ");
             String command = input.readLine();
 
             if (command == null) {

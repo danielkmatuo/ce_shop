@@ -11,6 +11,7 @@ import java.rmi.server.UnicastRemoteObject;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.zookeeper.ZooKeeper;
 import org.apache.zookeeper.Watcher;
@@ -18,6 +19,7 @@ import org.apache.zookeeper.Watcher;
 public class ShopServer implements Shop {
 
     private final Catalog catalog;
+    private final AtomicInteger nextClientNumber = new AtomicInteger(1);
 
     public ShopServer(Catalog catalog) {
         this.catalog = catalog;
@@ -45,6 +47,11 @@ public class ShopServer implements Shop {
         } catch (Exception e) {
             throw new RemoteException("Could not retrieve product", e);
         }
+    }
+
+    @Override
+    public int registerClient() throws RemoteException {
+        return nextClientNumber.getAndIncrement();
     }
 
     public static void main(String[] args) throws Exception {

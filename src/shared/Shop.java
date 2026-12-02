@@ -8,4 +8,6 @@ public interface Shop extends Remote {
     List<Product> listProducts() throws RemoteException;
 
     Product getProduct(String id) throws RemoteException;
+
+    int registerClient() throws RemoteException;
 }
