@@ -106,6 +106,35 @@ public class ShopServer implements Shop {
         }
     }
 
+    @Override
+    public String addToCart(UUID clientId, String productId) throws RemoteException {
+        return changeCart(clientId, productId, 1);
+    }
+
+    @Override
+    public String removeFromCart(UUID clientId, String productId) throws RemoteException {
+        return changeCart(clientId, productId, -1);
+    }
+
+    private String changeCart(UUID clientId, String productId, int delta) throws RemoteException {
+        if (clientId == null) {
+            return "Invalid client ID.";
+        }
+
+        if (getProduct(productId) == null) {
+            return "Product not found.";
+        }
+
+        try {
+            return cartStore.changeQuantity(clientId, productId, delta);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("Interrupted", e);
+        } catch (Exception e) {
+            throw new RemoteException("Could not modify cart", e);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         String zkAddress = args[0];
         int rmiPort = Integer.parseInt(args[1]);
