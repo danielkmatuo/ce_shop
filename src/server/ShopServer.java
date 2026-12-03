@@ -133,8 +133,20 @@ public class ShopServer implements Shop {
     }
 
     public static void main(String[] args) throws Exception {
+        if (args.length < 2 || args.length > 3) {
+            System.out.println("Usage: ShopServer <zkAddress> " + "<rmiPort> [barrierSize]");
+
+            return;
+        }
+
         String zkAddress = args[0];
         int rmiPort = Integer.parseInt(args[1]);
+
+        int barrierSize = args.length == 3 ? Integer.parseInt(args[2]) : 1;
+
+        if (barrierSize <= 0) {
+            throw new IllegalArgumentException("Barrier size must be positive.");
+        }
 
         CountDownLatch connected = new CountDownLatch(1);
 
@@ -158,6 +170,11 @@ public class ShopServer implements Shop {
 
             CartStore cartStore = new CartStore(zk);
             cartStore.initialize();
+
+            Barrier barrier = new Barrier(zk, barrierSize);
+
+            barrier.initialize();
+            barrier.enter();
 
             ShopServer server = new ShopServer(catalog, cartStore);
 

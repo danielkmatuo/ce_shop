@@ -89,4 +89,29 @@ public final class Barrier {
         }
     }
 
+    private void tryRelease(List<String> participants) throws KeeperException, InterruptedException {
+        List<Op> operations = new ArrayList<>();
+
+        for (int i = 0; i < size; i++) {
+            operations.add(Op.check(ROOT + "/" + participants.get(i), 0));
+        }
+
+        operations.add(Op.create(READY, new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT));
+
+        try {
+            zk.multi(operations);
+
+            System.out.println("[BARRIER] Startup threshold reached.");
+
+        } catch (KeeperException.NodeExistsException e) {
+
+            // Another server released the barrier.
+
+        } catch (KeeperException.NoNodeException e) {
+
+            // A participant disappeared.
+            // Recheck the barrier condition.
+        }
+    }
+
 }
