@@ -4,6 +4,8 @@ import shared.Shop;
 import shared.Product;
 import shared.Cart;
 import shared.CartSnapshot;
+import shared.Order;
+import shared.PurchaseException;
 
 import java.util.UUID;
 import java.util.List;
@@ -28,11 +30,12 @@ public class ShopServer implements Shop {
     private final Catalog catalog;
     private final CartStore cartStore; 
     private final AtomicInteger nextClientNumber = new AtomicInteger(1);
+    private final OrderStore orderStore;
 
-
-    public ShopServer(Catalog catalog, CartStore cartStore) {
+    public ShopServer(Catalog catalog, CartStore cartStore, OrderStore orderStore) {
         this.catalog = catalog;
         this.cartStore = cartStore;
+        this.orderStore = orderStore;
     }
 
     @Override
@@ -117,6 +120,34 @@ public class ShopServer implements Shop {
         return changeCart(clientId, productId, -1);
     }
 
+    @Override
+    public Order buy(UUID clientId, UUID orderId) throws RemoteException, PurchaseException {
+        try {
+            return orderStore.submit(clientId, orderId);
+        } catch (PurchaseException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("Interrupted", e);
+        } catch (Exception e) {
+            throw new RemoteException("Could not submit order", e);
+        }
+    }
+
+    @Override
+    public Order getOrderStatus(UUID clientId, UUID orderId) throws RemoteException, PurchaseException {
+        try {
+            return orderStore.getOrderStatus(clientId, orderId);
+        } catch (PurchaseException e) {
+            throw e;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("Interrupted", e);
+        } catch (Exception e) {
+            throw new RemoteException("Could not retrieve order", e);
+        }
+    }
+
     private String changeCart(UUID clientId, String productId, int delta) throws RemoteException {
         if (clientId == null) {
             return "Invalid client ID.";
@@ -178,14 +209,16 @@ public class ShopServer implements Shop {
             Queue queue = new Queue(zk);
             queue.initialize();
 
-            ZkUtils.createIfAbsent(zk, "/ce_shop/orders", new byte[0]);
+            OrderStore orderStore = new OrderStore(zk, cartStore, queue);
+
+            orderStore.initialize();
 
             Barrier barrier = new Barrier(zk, barrierSize);
 
             barrier.initialize();
             barrier.enter();
 
-            ShopServer server = new ShopServer(catalog, cartStore);
+            ShopServer server = new ShopServer(catalog, cartStore, orderStore);
 
             Shop stub = (Shop) UnicastRemoteObject.exportObject(server, 0);
 

@@ -237,6 +237,7 @@ try {
     Java-Test -TestArgs @('rmi', "$portA", "$portB", $address) -Seconds 120
     Java-Test -TestArgs @('locks', $address) -Seconds 120
     Java-Test -TestArgs @('queue', $address) -Seconds 120
+    Java-Test -TestArgs @('orders', "$portA", "$portB", $address) -Seconds 120
 
     $lockRoot = '/ce_shop/locks/process-crash-test'
     $owner = Start-Child -Name 'lock-owner' -Executable $script:java -Argv @('-cp', $script:cp, 'IntegrationTests', 'hold-lock', $address, $lockRoot)

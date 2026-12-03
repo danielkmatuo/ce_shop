@@ -19,4 +19,8 @@ public interface Shop extends Remote {
     String addToCart(UUID clientId, String productId) throws RemoteException;
 
     String removeFromCart(UUID clientId, String productId) throws RemoteException;
+
+    Order buy(UUID clientId, UUID orderId) throws RemoteException, PurchaseException;
+
+    Order getOrderStatus(UUID clientId, UUID orderId) throws RemoteException, PurchaseException;
 }

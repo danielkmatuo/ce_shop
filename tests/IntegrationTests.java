@@ -313,6 +313,233 @@ public final class IntegrationTests {
         }
     }
 
+    static void orders(int first, int second, String address) throws Exception {
+        Shop a = shop(first);
+        Shop b = shop(second);
+
+        UUID clientId = UUID.randomUUID();
+        UUID otherClient = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
+
+        a.connect(clientId);
+        b.connect(otherClient);
+
+        List<Product> original = a.listProducts();
+
+        // Empty cart validation.
+        try {
+            a.buy(clientId, orderId);
+
+            throw new AssertionError(
+                "Empty cart purchase must fail"
+            );
+
+        } catch (PurchaseException expected) {
+            // Expected behavior.
+        }
+
+        equal(
+            a.getOrderStatus(clientId, orderId),
+            null,
+            "invalid submission must not create an order"
+        );
+
+        a.addToCart(clientId, "001");
+        a.addToCart(clientId, "001");
+        a.addToCart(clientId, "002");
+
+        // Concurrent submission of the same purchase
+        // through two different servers.
+
+        ExecutorService pool =
+            Executors.newFixedThreadPool(2);
+
+        Order submitted;
+
+        try {
+            CountDownLatch start =
+                new CountDownLatch(1);
+
+            Future<Order> requestA = pool.submit(() -> {
+                start.await();
+                return a.buy(clientId, orderId);
+            });
+
+            Future<Order> requestB = pool.submit(() -> {
+                start.await();
+                return b.buy(clientId, orderId);
+            });
+
+            start.countDown();
+
+            submitted = requestA.get(
+                30, TimeUnit.SECONDS
+            );
+
+            equal(
+                requestB.get(30, TimeUnit.SECONDS),
+                submitted,
+                "concurrent duplicate submission"
+            );
+
+        } finally {
+            pool.shutdownNow();
+        }
+
+        equal(
+            submitted.id(),
+            orderId,
+            "order identifier"
+        );
+
+        equal(
+            submitted.status(),
+            Order.Status.PENDING,
+            "initial order status"
+        );
+
+        equal(
+            submitted.items(),
+            Map.of("001", 2, "002", 1),
+            "immutable order snapshot"
+        );
+
+        until(
+            () -> orderId.toString().equals(
+                b.getCart(clientId).cart().pendingOrderId()
+            ),
+            "cart must be frozen"
+        );
+
+        equal(
+            b.addToCart(clientId, "003"),
+            "Your cart has a pending order.",
+            "pending cart rejects ADD"
+        );
+
+        equal(
+            b.removeFromCart(clientId, "001"),
+            "Your cart has a pending order.",
+            "pending cart rejects REMOVE"
+        );
+
+        // Repeating the same order is allowed.
+
+        equal(
+            b.buy(clientId, orderId),
+            submitted,
+            "idempotent cross-server retry"
+        );
+
+        equal(
+            b.getOrderStatus(clientId, orderId),
+            submitted,
+            "cross-server status lookup"
+        );
+
+        // A different order cannot be submitted
+        // while the cart is frozen.
+
+        UUID secondOrderId = UUID.randomUUID();
+
+        try {
+            a.buy(clientId, secondOrderId);
+
+            throw new AssertionError(
+                "Second pending order must fail"
+            );
+
+        } catch (PurchaseException expected) {
+            // Expected behavior.
+        }
+
+        equal(
+            a.getOrderStatus(clientId, secondOrderId),
+            null,
+            "refused submission creates no order"
+        );
+
+        // Another client cannot reuse this order ID.
+
+        b.addToCart(otherClient, "003");
+
+        try {
+            b.buy(otherClient, orderId);
+
+            throw new AssertionError(
+                "Another client must not reuse an order ID"
+            );
+
+        } catch (PurchaseException expected) {
+            // Expected behavior.
+        }
+
+        equal(
+            b.getOrderStatus(otherClient, orderId),
+            null,
+            "another client's order is unavailable"
+        );
+
+        cart(
+            b, otherClient,
+            Map.of("003", 1),
+            90000
+        );
+
+        // Verify the actual ZooKeeper state.
+
+        try (ZooKeeper zk = connect(address)) {
+
+            Queue queue = new Queue(zk);
+
+            until(
+                () -> zk.getChildren(
+                    "/ce_shop/queue", false
+                ).size() == 1,
+                "exactly one queue entry"
+            );
+
+            equal(
+                queue.peek().orderId(),
+                orderId,
+                "queue references submitted order"
+            );
+
+            equal(
+                zk.getChildren(
+                    "/ce_shop/orders", false
+                ).size(),
+                1,
+                "exactly one persistent order"
+            );
+
+            until(
+                () -> zk.getChildren(
+                    CART_LOCKS + clientId, false
+                ).isEmpty(),
+                "checkout lock released"
+            );
+        }
+
+        equal(
+            a.listProducts(),
+            original,
+            "submission does not modify stock"
+        );
+
+        cart(
+            a,
+            clientId,
+            Map.of("001", 2, "002", 1),
+            38000
+        );
+
+        pass(
+            "atomic order submission, duplicate detection, "
+            + "cart freezing and cross-server status"
+        );
+    }
+
     public static void main(String[] args) throws Exception {
         switch(args[0]) {
             case "probe" -> shop(Integer.parseInt(args[1])).listProducts();
@@ -343,6 +570,11 @@ public final class IntegrationTests {
                 }
             }
             case "queue" -> queue(args[1]);
+            case "orders" -> orders(
+                Integer.parseInt(args[1]),
+                Integer.parseInt(args[2]),
+                args[3]
+            );
             default -> throw new IllegalArgumentException("Unknown test: "+args[0]);
         }
     }
