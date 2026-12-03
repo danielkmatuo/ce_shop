@@ -5,7 +5,7 @@
 - `set -gx ZK_HOME "your/path/to/zookeeper/directory"`
 - ### Then, run the following scripts:
 - `./zoo.sh` to start and configure Zookeper
-- `./server.sh localhost:2181 SERVERPORT`, where `SERVERPORT = arbitrary port to start the server`
+- `./server.sh localhost:2181 <SERVERPORT> <BARRIERSIZE>`, where `SERVERPORT = arbitrary port to start the server`.
 
 # Connection to server:
 
@@ -21,7 +21,7 @@
 - `set -gx ZK_HOME "seu/caminho/para/pasta/zookeeper"`
 - ### Em seguida, rode os seguintes scripts:
 - `./zoo.sh` para configurara e inicializar o Zookeeper.
-- `./server.sh localhost:2181 SERVERPORT`, aonde `SERVERPORT = port arbitrario para inicializar o servidor`
+- `./server.sh localhost:2181 <SERVERPORT> <BARRIERSIZE>`, aonde `SERVERPORT = port arbitrario para inicializar o servidor`
 
 # Conectando com o servidor:
 
