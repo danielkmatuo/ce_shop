@@ -5,7 +5,9 @@ import shared.Cart;
 import java.util.UUID;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.List;
 
+import org.apache.zookeeper.Op;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.data.Stat;
 import org.apache.zookeeper.ZooKeeper;
@@ -23,6 +25,10 @@ public class CartStore {
         ZkUtils.createIfAbsent(zk, "/ce_shop", new byte[0]);
 
         ZkUtils.createIfAbsent(zk, CARTS, new byte[0]);
+
+        ZkUtils.createIfAbsent(zk, "/ce_shop/locks", new byte[0]);
+
+        ZkUtils.createIfAbsent(zk, LOCKS, new byte[0]);
     }
 
     private String cartPath(UUID clientId) {
@@ -42,48 +48,56 @@ public class CartStore {
     }
 
     public String changeQuantity(UUID clientId, String productId, int delta) throws Exception {
+        if (delta != 1 && delta != -1) {
+            throw new IllegalArgumentException("Invalid quantity delta.");
+        }
+
         String path = cartPath(clientId);
+        String lockRoot = LOCKS + "/" + clientId;
 
-        while (true) {
-            Stat stat = new Stat();
+        try (Lock lock = Lock.acquire(zk, lockRoot)) {
+            while (true) {
+                Stat stat = new Stat();
 
-            byte[] data = zk.getData(path, false, stat);
-            Cart cart = ZkUtils.deserialize(data, Cart.class);
+                byte[] data = zk.getData(path, false, stat);
 
-            if (cart.pendingOrderId() != null) {
-                return "Your cart has a pending order.";
-            }
+                Cart cart = ZkUtils.deserialize(data, Cart.class);
 
-            Map<String, Integer> items = new HashMap<>(cart.items());
+                if (cart.pendingOrderId() != null) {
+                    return "Your cart has a pending order.";
+                }
 
-            int current = items.getOrDefault(productId, 0);
+                Map<String, Integer> items = new HashMap<>(cart.items());
 
-            if (delta == -1 && current == 0) {
-                return "Product is not in your cart.";
-            }
+                int current = items.getOrDefault(productId, 0);
 
-            if (delta == 1 && current == Integer.MAX_VALUE) {
-                return "Maximum quantity reached.";
-            }
+                if (delta == -1 && current == 0) {
+                    return "Product is not in your cart.";
+                }
 
-            int quantity = current + delta;
+                if (delta == 1 &&
+                    current == Integer.MAX_VALUE) {
 
-            if (quantity == 0) {
-                items.remove(productId);
-            } else {
-                items.put(productId, quantity);
-            }
+                    return "Maximum quantity reached.";
+                }
 
-            Cart updated = new Cart(items, cart.pendingOrderId());
+                int quantity = current + delta;
 
-            try {
-                zk.setData(path, ZkUtils.serialize(updated), stat.getVersion());
+                if (quantity == 0) {
+                    items.remove(productId);
+                } else {
+                    items.put(productId, quantity);
+                }
 
-                return delta > 0 ? "Product added." : "Product removed.";
+                Cart updated = new Cart(items, cart.pendingOrderId());
 
-            } catch (KeeperException.BadVersionException e) {
-                // Another operation modified the cart.
-                // Retrieve the current state and try again.
+                try {
+                    zk.multi(List.of(Op.check(lock.path(), 0), Op.setData(path, ZkUtils.serialize(updated), stat.getVersion())));
+
+                    return delta > 0 ? "Product added." : "Product removed.";
+                } catch (KeeperException.BadVersionException e) {
+                    // Conflicting version: read and retry.
+                }
             }
         }
     }
