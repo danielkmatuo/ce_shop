@@ -16,6 +16,7 @@ public class CartStore {
     private final ZooKeeper zk;
 
     private static final String CARTS = "/ce_shop/carts";
+    private static final String LOCKS = "/ce_shop/locks/carts";
 
     public CartStore(ZooKeeper zk) {
         this.zk = zk;

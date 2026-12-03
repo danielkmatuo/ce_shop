@@ -7,10 +7,23 @@
 - `./zoo.sh` to start and configure Zookeper
 - `./server.sh localhost:2181 <SERVERPORT> <BARRIERSIZE>`, where `SERVERPORT = arbitrary port to start the server`.
 
+- ### To set the environment variable on windows, do the following:
+- `set "ZK_HOME=C:\path\to\apache-zookeeper-bin"`
+
 # Connection to server:
 
 - ### After setting up the server, you can connect using the `client` scripts. On linux, do the following:
 - `./client localhost SERVERPORT`, where `SERVERPORT = same port used for the server initialization`.
+
+# Testing the application:
+
+### If you have python3 installed on your machine, you can do the following:
+- On linux: `set -gx ZK_HOME "your/path/to/zookeeper/diretory"`
+- `python3 tests/run_tests.py`
+
+### Otherwise, do the following:
+- On linux: `set -gx ZK_HOME "your/path/to/zookeeper/diretory"`
+- `./tests/run_tests.sh`
 
 ---
 

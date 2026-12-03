@@ -1,0 +1,206 @@
+import java.rmi.registry.LocateRegistry;
+import java.util.*;
+import java.util.concurrent.*;
+import org.apache.zookeeper.ZooKeeper;
+import org.apache.zookeeper.Watcher;
+import server.Lock;
+import shared.*;
+
+/** Test-only client; uses the real RMI interface and ZooKeeper API. */
+public final class IntegrationTests {
+    private static final UUID PERSISTENT_CART = UUID.fromString("11111111-1111-1111-1111-111111111111");
+    private static final String BARRIER = "/ce_shop/barrier";
+    private static final String CART_LOCKS = "/ce_shop/locks/carts/";
+
+    interface Checked { boolean run() throws Exception; }
+    static void check(boolean condition, String message) {
+        if (!condition) throw new AssertionError(message);
+    }
+    static void equal(Object actual, Object expected, String message) {
+        check(Objects.equals(actual, expected), message + ": expected " + expected + ", got " + actual);
+    }
+    static void pass(String message) { System.out.println("PASS: " + message); }
+    static void until(Checked condition, String message) throws Exception {
+        long end = System.nanoTime() + TimeUnit.SECONDS.toNanos(20);
+        while (System.nanoTime() < end) {
+            if (condition.run()) return;
+            Thread.sleep(50);
+        }
+        throw new AssertionError("Timed out: " + message);
+    }
+    static Shop shop(int port) throws Exception {
+        return (Shop) LocateRegistry.getRegistry("127.0.0.1", port).lookup("Shop");
+    }
+    static ZooKeeper connect(String address) throws Exception {
+        CountDownLatch connected = new CountDownLatch(1);
+        ZooKeeper zk = new ZooKeeper(address, 3000, e -> {
+            if (e.getState() == Watcher.Event.KeeperState.SyncConnected) connected.countDown();
+        });
+        if (!connected.await(10, TimeUnit.SECONDS)) {
+            zk.close();
+            throw new AssertionError("ZooKeeper connection timed out");
+        }
+        return zk;
+    }
+    static void cart(Shop shop, UUID id, Map<String,Integer> expected, long cents) throws Exception {
+        CartSnapshot s = shop.getCart(id);
+        equal(s.cart().items(), expected, "cart contents");
+        equal(s.totalCents(), cents, "cart total");
+    }
+    static boolean matches(Shop shop, UUID id, Map<String,Integer> expected, long cents) throws Exception {
+        CartSnapshot s = shop.getCart(id);
+        return s.cart().items().equals(expected) && s.totalCents() == cents;
+    }
+    static void rmi(int first, int second, String address) throws Exception {
+        Shop a = shop(first), b = shop(second);
+        List<Product> products = a.listProducts();
+        equal(products.size(), 3, "catalog size");
+        equal(a.getProduct("001"), new Product("001", "Keyboard", 15000, 10), "keyboard");
+        equal(a.getProduct("002"), new Product("002", "Mouse", 8000, 20), "mouse");
+        equal(a.getProduct("003"), new Product("003", "Monitor", 90000, 5), "monitor");
+        equal(a.getProduct("999"), null, "unknown id");
+        equal(a.getProduct("abc"), null, "malformed id");
+        equal(a.getProduct("../001"), null, "invalid path id");
+        equal(a.getProduct(null), null, "null product id");
+        int number = a.registerClient();
+        equal(a.registerClient(), number + 1, "local client numbers");
+        pass("catalog, invalid IDs, per-server client numbering");
+
+        UUID id = UUID.randomUUID(), other = UUID.randomUUID();
+        a.connect(id); a.connect(other);
+        cart(a, id, Map.of(), 0);
+        equal(a.addToCart(id,"001"), "Product added.", "ADD");
+        cart(a,id,Map.of("001",1),15000);
+        equal(a.addToCart(id,"001"), "Product added.", "repeated ADD");
+        equal(a.addToCart(id,"002"), "Product added.", "second product");
+        cart(a,id,Map.of("001",2,"002",1),38000);
+        equal(a.removeFromCart(id,"001"), "Product removed.", "REMOVE");
+        cart(a,id,Map.of("001",1,"002",1),23000);
+        equal(a.removeFromCart(id,"001"), "Product removed.", "remove last unit");
+        cart(a,id,Map.of("002",1),8000);
+        equal(a.removeFromCart(id,"001"), "Product is not in your cart.", "missing item");
+        equal(a.addToCart(id,"999"), "Product not found.", "nonexistent product");
+        equal(a.addToCart(id,"abc"), "Product not found.", "invalid product");
+        equal(a.addToCart(null,"001"), "Invalid client ID.", "null client");
+        cart(a,other,Map.of(),0);
+        b.connect(id);
+        until(() -> matches(b,id,Map.of("002",1),8000), "shared cart after reconnect");
+        equal(b.removeFromCart(id,"002"), "Product removed.", "remove via second server");
+        until(() -> matches(a,id,Map.of(),0), "cross-server removal");
+        equal(a.listProducts(), products, "stock unchanged by carts");
+        try (ZooKeeper zk = connect(address)) {
+            until(() -> zk.getChildren(CART_LOCKS + id,false).isEmpty(), "lock cleanup after return");
+        }
+        pass("cart totals, validation, isolation, shared state, idempotent connect, lock cleanup and unchanged stock");
+
+        UUID concurrent = UUID.randomUUID();
+        a.connect(concurrent); b.connect(concurrent);
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try {
+            for (boolean add : new boolean[]{true,false}) {
+                CountDownLatch start = new CountDownLatch(1);
+                List<Future<?>> jobs = new ArrayList<>();
+                for (Shop server : List.of(a,b)) {
+                    jobs.add(pool.submit(() -> {
+                        start.await();
+                        for (int i=0;i<10;i++) {
+                            String result = add ? server.addToCart(concurrent,"001") : server.removeFromCart(concurrent,"001");
+                            equal(result, add ? "Product added." : "Product removed.", "concurrent mutation");
+                        }
+                        return null;
+                    }));
+                }
+                start.countDown();
+                for (Future<?> job : jobs) job.get(30,TimeUnit.SECONDS);
+                Map<String,Integer> expected = add ? Map.of("001",20) : Map.of();
+                long total = add ? 300000L : 0L;
+                until(() -> matches(a,concurrent,expected,total) && matches(b,concurrent,expected,total), "concurrent cart final state");
+            }
+        } finally { pool.shutdownNow(); }
+        equal(a.listProducts(), products, "concurrent cart mutations do not reserve stock");
+        pass("20 concurrent additions and 20 concurrent removals across two RMI servers");
+        a.connect(PERSISTENT_CART);
+        equal(a.addToCart(PERSISTENT_CART,"003"), "Product added.", "seed persistence test");
+        pass("seed cart for server restart test");
+    }
+    static void locks(String address) throws Exception {
+        String root = "/ce_shop/locks/test-" + UUID.randomUUID();
+        String independent = root + "-independent";
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        try (ZooKeeper a=connect(address); ZooKeeper b=connect(address); ZooKeeper c=connect(address)) {
+            try (Lock first = Lock.acquire(a, root)) {
+                Future<Lock> second = pool.submit(() -> Lock.acquire(b,root));
+                until(() -> a.getChildren(root,false).size()==2,"second contender queued");
+                Future<Lock> third = pool.submit(() -> Lock.acquire(c,root));
+                until(() -> a.getChildren(root,false).size()==3,"third contender queued");
+                check(!second.isDone() && !third.isDone(),"waiters must not acquire while first holds lock");
+                try (Lock unrelated = Lock.acquire(c,independent)) {
+                    check(!second.isDone() && !third.isDone(),"independent lock does not release original lock");
+                }
+                // Explicit release to advance the queue. close() tolerates a second call at block exit.
+                first.close();
+                try (Lock next = second.get(20,TimeUnit.SECONDS)) {
+                    check(!third.isDone(),"third must wait for second");
+                }
+                try (Lock last = third.get(20,TimeUnit.SECONDS)) {
+                    check(last.path().startsWith(root+"/"),"third contender path");
+                }
+            }
+            until(() -> a.getChildren(root,false).isEmpty(),"all lock contenders removed");
+            pass("mutual exclusion, FIFO predecessor order, independent lock namespaces, cleanup");
+            try {
+                try (Lock ignored=Lock.acquire(a,root)) { throw new IllegalArgumentException("test exception"); }
+            } catch (IllegalArgumentException expected) { /* try-with-resources should release */ }
+            until(() -> a.getChildren(root,false).isEmpty(),"exception releases lock");
+            pass("lock cleanup after critical-section exception");
+        } finally { pool.shutdownNow(); }
+
+        String sessionRoot = root + "-session";
+        ExecutorService waiter = Executors.newSingleThreadExecutor();
+        ZooKeeper owner = connect(address);
+        try (ZooKeeper successor = connect(address)) {
+            Lock ignored = Lock.acquire(owner,sessionRoot);
+            Future<Lock> next = waiter.submit(() -> Lock.acquire(successor,sessionRoot));
+            until(() -> owner.getChildren(sessionRoot,false).size()==2,"session-close test contender queued");
+            check(!next.isDone(),"successor blocked before owner session closes");
+            owner.close();
+            try (Lock acquired = next.get(20,TimeUnit.SECONDS)) {
+                check(acquired.path().startsWith(sessionRoot+"/"),"successor acquired after session close");
+            }
+            until(() -> successor.getChildren(sessionRoot,false).isEmpty(),"session close test cleanup");
+            pass("ephemeral lock removal and successor progress after owner session closes");
+        } finally { try { owner.close(); } finally { waiter.shutdownNow(); } }
+    }
+    public static void main(String[] args) throws Exception {
+        switch(args[0]) {
+            case "probe" -> shop(Integer.parseInt(args[1])).listProducts();
+            case "rmi" -> rmi(Integer.parseInt(args[1]),Integer.parseInt(args[2]),args[3]);
+            case "locks" -> locks(args[1]);
+            case "hold-lock", "wait-lock" -> {
+                try (ZooKeeper zk=connect(args[1]); Lock lock=Lock.acquire(zk,args[2])) {
+                    if (args[0].equals("hold-lock")) {
+                        System.out.println("TEST LOCK HELD");
+                        new CountDownLatch(1).await();
+                    } else {
+                        pass("successor acquired lock after owner process was killed");
+                    }
+                }
+            }
+            case "persist" -> {
+                Shop s=shop(Integer.parseInt(args[1]));
+                s.connect(PERSISTENT_CART);
+                until(() -> matches(s,PERSISTENT_CART,Map.of("003",1),90000),"cart after application restart");
+                pass("cart persists after application servers restart");
+            }
+            case "participants" -> {
+                int expected=Integer.parseInt(args[2]);
+                try (ZooKeeper zk=connect(args[1])) {
+                    until(() -> zk.getChildren(BARRIER,false).stream().filter(x->x.startsWith("participant-")).count()==expected,"barrier participant count = "+expected);
+                    check(zk.exists(BARRIER+"/ready",false)==null,"barrier must still be closed");
+                    pass("barrier has "+expected+" participants and no ready marker");
+                }
+            }
+            default -> throw new IllegalArgumentException("Unknown test: "+args[0]);
+        }
+    }
+}
