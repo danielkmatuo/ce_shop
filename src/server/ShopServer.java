@@ -171,6 +171,11 @@ public class ShopServer implements Shop {
             CartStore cartStore = new CartStore(zk);
             cartStore.initialize();
 
+            Queue queue = new Queue(zk);
+            queue.initialize();
+
+            ZkUtils.createIfAbsent(zk, "/ce_shop/orders", new byte[0]);
+
             Barrier barrier = new Barrier(zk, barrierSize);
 
             barrier.initialize();
