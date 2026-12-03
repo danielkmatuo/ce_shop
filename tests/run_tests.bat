@@ -247,8 +247,56 @@ try {
     Stop-Child $owner
     if ((Wait-Exit $successor 30) -ne 0 -or -not (Child-Log $successor).Contains('PASS: successor acquired lock')) { throw 'Successor failed to acquire lock after owner process was killed' }
     Pass 'abrupt owner process failure, session expiration and lock handoff'
-    Stop-Child $a
-    Stop-Child $b
+    Wait-Log $a '[ELECTION] Role:'
+    Wait-Log $b '[ELECTION] Role:'
+
+    $aLeader = (Child-Log $a).Contains(
+        '[ELECTION] Role: LEADER'
+    )
+
+    $bLeader = (Child-Log $b).Contains(
+        '[ELECTION] Role: LEADER'
+    )
+
+    if ($aLeader -eq $bLeader) {
+        throw 'Exactly one server must be leader'
+    }
+
+    if ($aLeader) {
+        $leader = $a
+        $leaderPort = $portA
+        $follower = $b
+        $followerPort = $portB
+    } else {
+        $leader = $b
+        $leaderPort = $portB
+        $follower = $a
+        $followerPort = $portA
+    }
+
+    Java-Test -TestArgs @(
+        'election', $address, '2', "$leaderPort"
+    )
+
+    Stop-Child $leader
+
+    Wait-Log $follower '[ELECTION] Role: LEADER'
+
+    Java-Test -TestArgs @(
+        'election', $address, '1', "$followerPort"
+    )
+
+    Java-Test -TestArgs @(
+        'probe', "$followerPort"
+    )
+
+    Java-Test -TestArgs @(
+        'pending-order', $address, "$followerPort"
+    )
+
+    Pass 'leader failure and automatic election'
+
+    Stop-Child $follower
     $restarted = Start-Shop -Name 'restarted' -Address $address -Port $portA -Size 2
     Ready-Shop $restarted $portA
     Wait-Log $restarted '[BARRIER] Already released.'

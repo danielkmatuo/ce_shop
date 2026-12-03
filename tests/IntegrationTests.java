@@ -540,6 +540,127 @@ public final class IntegrationTests {
         );
     }
 
+    static void election(
+        String address,
+        int expectedCount,
+        int expectedLeaderPort
+    ) throws Exception {
+
+        String root = "/ce_shop/election";
+
+        try (ZooKeeper zk = connect(address)) {
+
+            until(() -> {
+
+                List<String> candidates =
+                    zk.getChildren(root, false)
+                        .stream()
+                        .filter(n -> n.startsWith("n-"))
+                        .sorted()
+                        .toList();
+
+                if (candidates.size() != expectedCount) {
+                    return false;
+                }
+
+                if (candidates.isEmpty()) {
+                    return false;
+                }
+
+                try {
+
+                    byte[] data = zk.getData(
+                        root + "/" + candidates.get(0),
+                        false,
+                        null
+                    );
+
+                    String port = new String(
+                        data,
+                        java.nio.charset.StandardCharsets.UTF_8
+                    );
+
+                    return port.equals(
+                        Integer.toString(expectedLeaderPort)
+                    );
+
+                } catch (
+                    org.apache.zookeeper.KeeperException
+                        .NoNodeException e
+                ) {
+                    return false;
+                }
+
+            }, "expected election candidates and leader");
+
+            pass(
+                "Election has " + expectedCount
+                + " candidates; leader is server "
+                + expectedLeaderPort
+            );
+        }
+    }
+
+    static void pendingOrder(
+        String address,
+        int port
+    ) throws Exception {
+
+        Shop survivor = shop(port);
+
+        try (ZooKeeper zk = connect(address)) {
+
+            Queue queue = new Queue(zk);
+
+            Queue.Entry entry = queue.peek();
+
+            check(
+                entry != null,
+                "pending order must survive leader failure"
+            );
+
+            byte[] data = zk.getData(
+                "/ce_shop/orders/" + entry.orderId(),
+                false,
+                null
+            );
+
+            Order stored = server.ZkUtils.deserialize(
+                data, Order.class
+            );
+
+            Order result = survivor.getOrderStatus(
+                stored.clientId(),
+                stored.id()
+            );
+
+            equal(
+                result,
+                stored,
+                "surviving server retrieves pending order"
+            );
+
+            equal(
+                result.status(),
+                Order.Status.PENDING,
+                "order remains pending"
+            );
+
+            until(
+                () -> result.id().toString().equals(
+                    survivor.getCart(result.clientId())
+                        .cart().pendingOrderId()
+                ),
+                "cart remains frozen"
+            );
+
+            pass(
+                "pending order and frozen cart survive "
+                + "leader failure"
+            );
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         switch(args[0]) {
             case "probe" -> shop(Integer.parseInt(args[1])).listProducts();
@@ -574,6 +695,15 @@ public final class IntegrationTests {
                 Integer.parseInt(args[1]),
                 Integer.parseInt(args[2]),
                 args[3]
+            );
+            case "election" -> election(
+                args[1],
+                Integer.parseInt(args[2]),
+                Integer.parseInt(args[3])
+            );
+            case "pending-order" -> pendingOrder(
+                args[1],
+                Integer.parseInt(args[2])
             );
             default -> throw new IllegalArgumentException("Unknown test: "+args[0]);
         }

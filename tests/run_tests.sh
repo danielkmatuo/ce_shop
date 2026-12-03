@@ -254,7 +254,50 @@ run() {
         fail 'successor failed to acquire lock after owner process was killed'
     fi
     pass 'abrupt owner process failure, session expiration and lock handoff'
-    stop "$a"; stop "$b"
+    wait_log "$a" "$a_log" '[ELECTION] Role:'
+    wait_log "$b" "$b_log" '[ELECTION] Role:'
+
+    local leader follower follower_log
+    local leader_port follower_port
+
+    if grep -Fq '[ELECTION] Role: LEADER' "$a_log"; then
+        if grep -Fq '[ELECTION] Role: LEADER' "$b_log"; then
+            fail 'Both servers reported leadership'
+        fi
+
+        leader=$a
+        leader_port=$port_a
+        follower=$b
+        follower_port=$port_b
+        follower_log=$b_log
+
+    elif grep -Fq '[ELECTION] Role: LEADER' "$b_log"; then
+
+        leader=$b
+        leader_port=$port_b
+        follower=$a
+        follower_port=$port_a
+        follower_log=$a_log
+
+    else
+        fail 'No server reported leadership'
+    fi
+
+    java_test 90 election "$address" 2 "$leader_port"
+
+    stop "$leader" KILL
+
+    wait_log "$follower" "$follower_log" '[ELECTION] Role: LEADER'
+
+    java_test 90 election "$address" 1 "$follower_port"
+
+    java_test 15 probe "$follower_port"
+
+    java_test 90 pending-order "$address" "$follower_port"
+
+    pass 'leader failure and automatic election'
+
+    stop "$follower"
     start_server restarted "$address" "$port_a" 2; a=$PID; a_log=$LOG
     ready "$a" "$a_log" "$port_a"
     wait_log "$a" "$a_log" '[BARRIER] Already released.'

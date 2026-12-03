@@ -184,7 +184,54 @@ class Suite:
         if successor[0].wait(timeout=30) != 0 or 'PASS: successor acquired lock' not in successor[1].read_text(errors='replace'):
             raise AssertionError('Successor failed to acquire lock after owner process was killed')
         print('PASS: abrupt owner process failure, session expiration and lock handoff',flush=True)
-        self.stop(a[0]); self.stop(b[0])
+        # Wait for both servers to participate.
+        self.wait_log(*a, '[ELECTION] Role:')
+        self.wait_log(*b, '[ELECTION] Role:')
+
+        a_leader = '[ELECTION] Role: LEADER' in \
+            a[1].read_text(errors='replace')
+
+        b_leader = '[ELECTION] Role: LEADER' in \
+            b[1].read_text(errors='replace')
+
+        if a_leader == b_leader:
+            raise AssertionError(
+                'Exactly one server must be leader'
+            )
+
+        if a_leader:
+            leader, leader_port = a, port_a
+            follower, follower_port = b, port_b
+        else:
+            leader, leader_port = b, port_b
+            follower, follower_port = a, port_a
+
+        self.test(
+            'election', address, 2, leader_port
+        )
+
+        self.stop(leader[0], abrupt=True)
+
+        self.wait_log(
+            *follower, '[ELECTION] Role: LEADER'
+        )
+
+        self.test(
+            'election', address, 1, follower_port
+        )
+
+        self.test('probe', follower_port)
+
+        self.test(
+            'pending-order', address, follower_port
+        )
+
+        print(
+            'PASS: leader failure and automatic election',
+            flush=True
+        )
+
+        self.stop(follower[0])
         restarted = self.server('restarted',address,port_a,2)
         self.ready(restarted,port_a)
         self.wait_log(*restarted,'[BARRIER] Already released.')

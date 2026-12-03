@@ -210,11 +210,12 @@ public class ShopServer implements Shop {
             queue.initialize();
 
             OrderStore orderStore = new OrderStore(zk, cartStore, queue);
-
             orderStore.initialize();
 
-            Barrier barrier = new Barrier(zk, barrierSize);
+            LeaderElection election = new LeaderElection(zk, rmiPort);
+            election.initialize();
 
+            Barrier barrier = new Barrier(zk, barrierSize);
             barrier.initialize();
             barrier.enter();
 
@@ -225,6 +226,23 @@ public class ShopServer implements Shop {
             Registry registry = LocateRegistry.createRegistry(rmiPort);
 
             registry.rebind("Shop", stub);
+
+            Thread electionThread = new Thread(() -> {
+                try {
+                    election.run();
+                } catch (Exception e) {
+                    System.err.println("[ELECTION] Election worker failed.");
+
+                    e.printStackTrace();
+
+                    // Fail-stop policy: do not leave a server
+                    // running with uncertain election state.
+                    System.exit(1);
+                }
+
+            }, "leader-election");
+
+            electionThread.start();
 
             System.out.println("Shop server ready at port " + rmiPort);
 
