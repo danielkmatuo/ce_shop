@@ -37,7 +37,7 @@ public class ShopClient {
         );
 
         System.out.println("Connected to Shop Server.");
-        System.out.println("Commands: LIST, GET <id>, CART, EXIT");
+        System.out.println("Commands: LIST, GET <id>, CART, ADD <id>, REMOVE <id>, EXIT");
 
         while (true) {
             System.out.print(clientName + "$ ");
