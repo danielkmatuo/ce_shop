@@ -32,8 +32,12 @@ public class CartStore {
         ZkUtils.createIfAbsent(zk, LOCKS, new byte[0]);
     }
 
-    private String cartPath(UUID clientId) {
+    String cartPath(UUID clientId) {
         return CARTS + "/" + clientId;
+    }
+
+    String lockRoot(UUID clientId) {
+        return LOCKS + "/" + clientId;
     }
 
     public void createCart(UUID clientId) throws Exception {
@@ -54,7 +58,7 @@ public class CartStore {
         }
 
         String path = cartPath(clientId);
-        String lockRoot = LOCKS + "/" + clientId;
+        String lockRoot = lockRoot(clientId);
 
         try (Lock lock = Lock.acquire(zk, lockRoot)) {
             while (true) {

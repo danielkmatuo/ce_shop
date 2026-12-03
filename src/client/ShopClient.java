@@ -3,6 +3,8 @@ package client;
 import shared.CartSnapshot;
 import shared.Shop;
 import shared.Product;
+import shared.Order;
+import shared.PurchaseException;
 
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
@@ -15,14 +17,11 @@ import java.util.List;
 import java.util.UUID;
 
 public class ShopClient {
-
     public static void main(String[] args) throws Exception {
-
         String hostname = args[0];
         int port = Integer.parseInt(args[1]);
 
-        Registry registry =
-            LocateRegistry.getRegistry(hostname, port);
+        Registry registry = LocateRegistry.getRegistry(hostname, port);
 
         Shop shop = (Shop) registry.lookup("Shop");
 
@@ -32,12 +31,12 @@ public class ShopClient {
         int clientNumber = shop.registerClient();
         String clientName = "CLIENT " + clientNumber;
 
-        BufferedReader input = new BufferedReader(
-            new InputStreamReader(System.in)
-        );
+        BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
 
         System.out.println("Connected to Shop Server.");
-        System.out.println("Commands: LIST, GET <id>, CART, ADD <id>, REMOVE <id>, EXIT");
+        System.out.println("Commands: LIST, GET <id>, CART, ADD <id>, REMOVE <id>, BUY, STATUS <orderId>, EXIT");
+
+        UUID retryOrderId = null;
 
         while (true) {
             System.out.print(clientName + "$ ");
@@ -84,6 +83,10 @@ public class ShopClient {
                     case "CART":
                         CartSnapshot snapshot = shop.getCart(clientId);
 
+                        if (snapshot.cart().pendingOrderId() != null) {
+                            System.out.println("Pending order: " + snapshot.cart().pendingOrderId());
+                        }
+
                         if (snapshot.cart().items().isEmpty()) {
                             System.out.println("Your cart is empty.");
                             break;
@@ -117,6 +120,73 @@ public class ShopClient {
                         System.out.println(shop.removeFromCart(clientId, parts[1]));
 
                         break;
+
+                    case "BUY": {
+                        if (parts.length != 1) {
+                            System.out.println("Usage: BUY");
+                            break;
+                        }
+
+                        if (retryOrderId == null) {
+                            retryOrderId = UUID.randomUUID();
+                        }
+
+                        System.out.println("Submitting order: " + retryOrderId);
+
+                        try {
+                            Order order = shop.buy(clientId, retryOrderId);
+
+                            System.out.println("Order ID: " + order.id());
+
+                            System.out.println("Status: " + order.status());
+
+                            System.out.println(order.message());
+
+                            retryOrderId = null;
+                        } catch (PurchaseException e) {
+                            System.out.println(e.getMessage());
+
+                            retryOrderId = null;
+                        } catch (RemoteException e) {
+                            System.out.println("Could not confirm order submission.");
+                            System.out.println("Use BUY again to retry the same order.");
+                        }
+
+                        break;
+                    }
+
+                    case "STATUS": {
+                        if (parts.length != 2) {
+                            System.out.println("Usage: STATUS <orderId>");
+                            break;
+                        }
+
+                        UUID orderId;
+
+                        try {
+                            orderId = UUID.fromString(parts[1]);
+                        } catch (IllegalArgumentException e) {
+                            System.out.println("Invalid order ID.");
+                            break;
+                        }
+
+                        try {
+                            Order order = shop.getOrderStatus(clientId, orderId);
+
+                            if (order == null) {
+                                System.out.println("Order not found.");
+                                break;
+                            }
+
+                            System.out.println("Order ID: " + order.id());
+                            System.out.println("Status: " + order.status());
+                            System.out.println(order.message());
+                        } catch (PurchaseException e) {
+                            System.out.println(e.getMessage());
+                        }
+
+                        break;
+                    }
 
                     case "EXIT":
                         return;
