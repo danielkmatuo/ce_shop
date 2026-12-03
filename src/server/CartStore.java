@@ -1,8 +1,13 @@
 package server;
 
 import shared.Cart;
-import java.util.UUID;
 
+import java.util.UUID;
+import java.util.HashMap;
+import java.util.Map;
+
+import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.data.Stat;
 import org.apache.zookeeper.ZooKeeper;
 
 public class CartStore {
@@ -34,5 +39,52 @@ public class CartStore {
         byte[] data = zk.getData(cartPath(clientId), false, null);
 
         return ZkUtils.deserialize(data, Cart.class);
+    }
+
+    public String changeQuantity(UUID clientId, String productId, int delta) throws Exception {
+        String path = cartPath(clientId);
+
+        while (true) {
+            Stat stat = new Stat();
+
+            byte[] data = zk.getData(path, false, stat);
+            Cart cart = ZkUtils.deserialize(data, Cart.class);
+
+            if (cart.pendingOrderId() != null) {
+                return "Your cart has a pending order.";
+            }
+
+            Map<String, Integer> items = new HashMap<>(cart.items());
+
+            int current = items.getOrDefault(productId, 0);
+
+            if (delta == -1 && current == 0) {
+                return "Product is not in your cart.";
+            }
+
+            if (delta == 1 && current == Integer.MAX_VALUE) {
+                return "Maximum quantity reached.";
+            }
+
+            int quantity = current + delta;
+
+            if (quantity == 0) {
+                items.remove(productId);
+            } else {
+                items.put(productId, quantity);
+            }
+
+            Cart updated = new Cart(items, cart.pendingOrderId());
+
+            try {
+                zk.setData(path, ZkUtils.serialize(updated), stat.getVersion());
+
+                return delta > 0 ? "Product added." : "Product removed.";
+
+            } catch (KeeperException.BadVersionException e) {
+                // Another operation modified the cart.
+                // Retrieve the current state and try again.
+            }
+        }
     }
 }

@@ -98,6 +98,26 @@ public class ShopClient {
 
                         break;
 
+                    case "ADD":
+                        if (parts.length != 2) {
+                            System.out.println("Usage: ADD <id>");
+                            break;
+                        }
+
+                        System.out.println(shop.addToCart(clientId, parts[1]));
+
+                        break;
+
+                    case "REMOVE":
+                        if (parts.length != 2) {
+                            System.out.println("Usage: REMOVE <id>");
+                            break;
+                        }
+
+                        System.out.println(shop.removeFromCart(clientId, parts[1]));
+
+                        break;
+
                     case "EXIT":
                         return;
 
