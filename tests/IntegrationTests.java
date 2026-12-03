@@ -3,7 +3,9 @@ import java.util.*;
 import java.util.concurrent.*;
 import org.apache.zookeeper.ZooKeeper;
 import org.apache.zookeeper.Watcher;
+import org.apache.zookeeper.Op;
 import server.Lock;
+import server.Queue;
 import shared.*;
 
 /** Test-only client; uses the real RMI interface and ZooKeeper API. */
@@ -171,6 +173,146 @@ public final class IntegrationTests {
             pass("ephemeral lock removal and successor progress after owner session closes");
         } finally { try { owner.close(); } finally { waiter.shutdownNow(); } }
     }
+
+    static void queue(String address) throws Exception {
+
+        String root = "/ce_shop/test-queue-" + UUID.randomUUID();
+
+        ExecutorService pool =
+            Executors.newSingleThreadExecutor();
+
+        try (
+            ZooKeeper a = connect(address);
+            ZooKeeper b = connect(address)
+        ) {
+
+            Queue producerA =
+                new Queue(a, root);
+
+            Queue producerB =
+                new Queue(b, root);
+
+            Queue consumer =
+                new Queue(b, root);
+
+            producerA.initialize();
+            producerB.initialize();
+
+            equal(
+                consumer.peek(),
+                null,
+                "initial queue must be empty"
+            );
+
+            UUID first = UUID.randomUUID();
+            UUID second = UUID.randomUUID();
+            UUID third = UUID.randomUUID();
+
+            Future<Queue.Entry> waiting =
+                pool.submit(consumer::awaitHead);
+
+            Thread.sleep(500);
+
+            check(
+                !waiting.isDone(),
+                "consumer must wait on empty queue"
+            );
+
+            a.multi(List.of(
+                producerA.enqueueOp(first)
+            ));
+
+            Queue.Entry head =
+                waiting.get(20, TimeUnit.SECONDS);
+
+            equal(
+                head.orderId(),
+                first,
+                "consumer awakened by producer"
+            );
+
+            b.multi(List.of(
+                producerB.enqueueOp(second)
+            ));
+
+            a.multi(List.of(
+                producerA.enqueueOp(third)
+            ));
+
+            until(
+                () -> b.getChildren(root, false).size() == 3,
+                "all entries available"
+            );
+
+            equal(
+                consumer.peek().orderId(),
+                first,
+                "FIFO ordering"
+            );
+
+            equal(
+                consumer.peek().orderId(),
+                first,
+                "peek must not delete the order"
+            );
+
+            // Test-only removal of entries.
+            for (UUID expected : List.of(first, second, third)) {
+
+                Queue.Entry entry = consumer.peek();
+
+                equal(
+                    entry.orderId(),
+                    expected,
+                    "queue insertion order"
+                );
+
+                b.multi(List.of(
+                    consumer.removeOp(entry)
+                ));
+            }
+
+            equal(
+                consumer.peek(),
+                null,
+                "queue empty after removals"
+            );
+
+            // Verify persistence after producer disconnects.
+            UUID persistent = UUID.randomUUID();
+
+            a.multi(List.of(
+                producerA.enqueueOp(persistent)
+            ));
+
+            a.close();
+
+            until(
+                () -> consumer.peek() != null,
+                "persistent entry remains available"
+            );
+
+            equal(
+                consumer.peek().orderId(),
+                persistent,
+                "entry survives producer session closure"
+            );
+
+            b.multi(List.of(
+                consumer.removeOp(consumer.peek())
+            ));
+
+            pass(
+                "queue FIFO, watch notifications, " +
+                "multiple producers, non-destructive " +
+                "reads and persistence"
+            );
+
+        } finally {
+            pool.shutdownNow();
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         switch(args[0]) {
             case "probe" -> shop(Integer.parseInt(args[1])).listProducts();
@@ -200,6 +342,7 @@ public final class IntegrationTests {
                     pass("barrier has "+expected+" participants and no ready marker");
                 }
             }
+            case "queue" -> queue(args[1]);
             default -> throw new IllegalArgumentException("Unknown test: "+args[0]);
         }
     }

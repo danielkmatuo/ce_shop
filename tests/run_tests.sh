@@ -241,6 +241,7 @@ run() {
     cli "$port_a"
     java_test 120 rmi "$port_a" "$port_b" "$address"
     java_test 120 locks "$address"
+    java_test 120 queue "$address"
     root=/ce_shop/locks/process-crash-test
     spawn lock-owner java -cp "$CP" IntegrationTests hold-lock "$address" "$root"; owner=$PID
     wait_log "$owner" "$LOG" 'TEST LOCK HELD'

@@ -20,6 +20,7 @@ import org.apache.zookeeper.ZooKeeper;
 import org.apache.zookeeper.KeeperException;
 
 import server.CartStore;
+import server.ZkUtils;
 
 import org.apache.zookeeper.Watcher;
 
@@ -173,6 +174,11 @@ public class ShopServer implements Shop {
 
             CartStore cartStore = new CartStore(zk);
             cartStore.initialize();
+
+            Queue queue = new Queue(zk);
+            queue.initialize();
+
+            ZkUtils.createIfAbsent(zk, "/ce_shop/orders", new byte[0]);
 
             Barrier barrier = new Barrier(zk, barrierSize);
 

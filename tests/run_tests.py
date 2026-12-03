@@ -173,6 +173,7 @@ class Suite:
         self.cli(port_a)
         self.test('rmi',port_a,port_b,address,timeout=120)
         self.test('locks',address,timeout=120)
+        self.test('queue', address, timeout=120)
         root = '/ce_shop/locks/process-crash-test'
         owner = self.spawn('lock-owner',['java','-cp',self.cp,'IntegrationTests','hold-lock',address,root])
         self.wait_log(*owner,'TEST LOCK HELD')
