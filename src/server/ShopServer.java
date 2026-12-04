@@ -209,6 +209,8 @@ public class ShopServer implements Shop {
             OrderStore orderStore = new OrderStore(zk, cartStore, queue);
             orderStore.initialize();
 
+            OrderProcessor processor = new OrderProcessor(zk, catalog, cartStore, orderStore, queue);
+
             LeaderElection election = new LeaderElection(zk, rmiPort);
             election.initialize();
 
@@ -226,7 +228,7 @@ public class ShopServer implements Shop {
 
             Thread electionThread = new Thread(() -> {
                 try {
-                    election.run();
+                    election.run(processor);
                 } catch (Exception e) {
                     System.err.println("[ELECTION] Election worker failed.");
 

@@ -8,6 +8,7 @@ import org.apache.zookeeper.ZooKeeper;
 import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.ZooDefs.Ids;
+import org.apache.zookeeper.data.Stat;
 
 public class Catalog {
     private final ZooKeeper zk;
@@ -34,11 +35,20 @@ public class Catalog {
         }
     }
 
-    public Product getProduct(String id) throws KeeperException, InterruptedException, IOException, ClassNotFoundException {
-        byte[] data = zk.getData(PRODUCTS + "/" + id, false, null);
+    String productPath(String id) {
+        return PRODUCTS + "/" + id;
+    }
+
+    public Product getProduct(String id, Stat stat) throws KeeperException, InterruptedException, IOException, ClassNotFoundException {
+        byte[] data = zk.getData(productPath(id), false, stat);
 
         return ZkUtils.deserialize(data, Product.class);
     }
+
+    public Product getProduct(String id) throws KeeperException, InterruptedException, IOException, ClassNotFoundException {
+        return getProduct(id, null);
+    }
+
     public List<Product> listProducts() throws KeeperException, InterruptedException, IOException, ClassNotFoundException {
         List<Product> products = new ArrayList<>();
 

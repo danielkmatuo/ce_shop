@@ -11,6 +11,7 @@ import org.apache.zookeeper.CreateMode;
 import org.apache.zookeeper.KeeperException;
 import org.apache.zookeeper.ZooDefs.Ids;
 import org.apache.zookeeper.data.Stat;
+import org.apache.zookeeper.Watcher;
 
 public final class LeaderElection {
     private final ZooKeeper zk;
@@ -87,10 +88,14 @@ public final class LeaderElection {
         return path;
     }
 
-    private void holdLeadership(String path) throws KeeperException, InterruptedException {
-        CountDownLatch changed = new CountDownLatch(1);
+    private void holdLeadership(String path, OrderProcessor processor) throws Exception {
+        Thread worker = Thread.currentThread();
 
-        Stat stat = zk.exists(path, event -> changed.countDown());
+        Stat stat = zk.exists(path, event -> {
+            if (event.getType() != Watcher.Event.EventType.None || event.getState() != Watcher.Event.KeeperState.SyncConnected) {
+                worker.interrupt();
+            }
+        });
 
         if (stat == null) {
             throw new IllegalStateException("Leadership candidate disappeared.");
@@ -102,19 +107,14 @@ public final class LeaderElection {
 
         System.out.println("[ELECTION] Leader candidate: " + path);
 
-        // The purchase consumer will be integrated here
-        // during the next implementation stage.
-
-        while (!changed.await(1, TimeUnit.SECONDS)) {
-            ensureConnected();
-        }
-
-        throw new IllegalStateException("Leadership changed or became uncertain.");
+        processor.run(path);
     }
 
-    public void run() throws KeeperException, InterruptedException {
+    public void run(OrderProcessor processor)
+        throws Exception {
+
         String leaderPath = elect();
 
-        holdLeadership(leaderPath);
+        holdLeadership(leaderPath, processor);
     }
 }
