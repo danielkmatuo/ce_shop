@@ -165,7 +165,7 @@ rejected() {
     pass "startup rejects $message"
 }
 cli() {
-    local port=$1 log=$WORK/cli.log expected count
+    local address=$1 log=$WORK/cli.log expected count
     LOGS+=("$log")
     timeout -k 5s 40s java -cp "$CP" client.ShopClient "$address" > "$log" 2>&1 <<'COMMANDS' || fail 'CLI exited unsuccessfully'
 LIST
@@ -245,7 +245,6 @@ run() {
     java_test 120 rmi "$port_a" "$port_b" "$address"
     java_test 120 locks "$address"
     java_test 120 queue "$address"
-    java_test 120 orders "$port_a" "$port_b" "$address"
     java_test 120 orders "$port_a" "$port_b" "$address"
     java_test 120 competing-orders "$port_a" "$port_b"
     root=/ce_shop/locks/process-crash-test

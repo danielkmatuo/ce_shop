@@ -13,7 +13,7 @@
 # Connection to server:
 
 - ### After setting up the server, you can connect using the `client` scripts. On linux, do the following:
-- `./client localhost SERVERPORT`, where `SERVERPORT = same port used for the server initialization`.
+- `./client localhost:2181`.
 
 # Testing the application:
 
@@ -39,4 +39,4 @@
 # Conectando com o servidor:
 
 - ### Depois de preparar o ambiente e inicializar o servidor, você pode se conectar utilizando os scripts `client`. No linux, faça o seguinte:
-- `./client localhost SERVERPORT`, aonde `SERVERPORT = mesmo port utilizado na inicializacao do servidor`.
+- `./client localhost:2181`.

@@ -238,12 +238,16 @@ try {
     )
     Wait-Log $c '[BARRIER] Already released.'
     Stop-Child $c
+
+    Java-Test -TestArgs @(
+        'discovery', $address, "$portA", "$portB"
+    )
+
     Pass 'third server bypasses released barrier'
     Test-Cli $address
     Java-Test -TestArgs @('rmi', "$portA", "$portB", $address) -Seconds 120
     Java-Test -TestArgs @('locks', $address) -Seconds 120
     Java-Test -TestArgs @('queue', $address) -Seconds 120
-    Java-Test -TestArgs @('orders', "$portA", "$portB", $address) -Seconds 120
     Java-Test -TestArgs @('orders', "$portA", "$portB", $address) -Seconds 120
     Java-Test -TestArgs @('competing-orders', "$portA", "$portB") -Seconds 120
 
