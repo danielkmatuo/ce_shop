@@ -60,6 +60,31 @@ public class ShopClient {
         return null;
     }
 
+    public static void main(String[] args) throws Exception {
+        if (args.length != 1) {
+            System.out.println("Usage: ShopClient <zkAddress>");
+            return;
+        }
+
+        CountDownLatch connected = new CountDownLatch(1);
+
+        try (ZooKeeper zk = new ZooKeeper(args[0], 3000,
+            event -> {
+                if (event.getState() ==
+                    Watcher.Event.KeeperState.SyncConnected) {
+                    connected.countDown();
+                }
+            }
+        )) {
+            if (!connected.await(10, TimeUnit.SECONDS)) {
+                System.out.println("Could not connect to ZooKeeper.");
+                return;
+            }
+
+            runClient(zk);
+        }
+    }
+
     private static void runClient(ZooKeeper zk) throws Exception {
         UUID clientId = UUID.randomUUID();
 
@@ -69,33 +94,6 @@ public class ShopClient {
             System.out.println("No shop servers available.");
             return;
         }
-    }
-
-    public static void main(String[] args) throws Exception {
-        if (args.length != 1) {
-            System.out.println("Usage: ShopClient <zkAddress>");
-            return;
-        }
-
-        CountDownLatch connected = new CountDownLatch(1);
-
-        try (ZooKeeper zk = new ZooKeeper(args[0], 3000, event -> {
-                if (event.getState() ==
-                    Watcher.Event.KeeperState.SyncConnected) {
-
-                    connected.countDown();
-                }
-            }
-        )) {
-            if (!connected.await(10, TimeUnit.SECONDS)) {
-                System.out.println("Could not connect to ZooKeeper.");
-
-                return;
-            }
-
-            runClient(zk);
-        }
-
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
 
         System.out.println("Commands: LIST, GET <id>, CART, ADD <id>, REMOVE <id>, BUY, STATUS <orderId>, EXIT");
