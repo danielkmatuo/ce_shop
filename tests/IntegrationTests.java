@@ -646,6 +646,131 @@ public final class IntegrationTests {
         return shop.getOrderStatus(clientId, orderId);
     }
 
+    static void competingOrders(
+        int first,
+        int second
+    ) throws Exception {
+
+        Shop a = shop(first);
+        Shop b = shop(second);
+
+        String productId = "003";
+
+        // Leave exactly one monitor in stock.
+        UUID setupClient = UUID.randomUUID();
+        UUID setupOrder = UUID.randomUUID();
+
+        a.connect(setupClient);
+
+        int stock = a.getProduct(productId).stock();
+
+        check(stock > 0, "test requires available stock");
+
+        if (stock > 1) {
+            for (int i = 0; i < stock - 1; i++) {
+                a.addToCart(setupClient, productId);
+            }
+
+            a.buy(setupClient, setupOrder);
+
+            equal(
+                awaitFinalOrder(a, setupClient, setupOrder)
+                    .status(),
+                Order.Status.COMPLETED,
+                "prepare final unit"
+            );
+        }
+
+        until(
+            () -> a.getProduct(productId).stock() == 1,
+            "exactly one remaining unit"
+        );
+
+        UUID clientA = UUID.randomUUID();
+        UUID clientB = UUID.randomUUID();
+
+        UUID orderA = UUID.randomUUID();
+        UUID orderB = UUID.randomUUID();
+
+        a.connect(clientA);
+        b.connect(clientB);
+
+        a.addToCart(clientA, productId);
+        b.addToCart(clientB, productId);
+
+        ExecutorService pool =
+            Executors.newFixedThreadPool(2);
+
+        try {
+            CountDownLatch start = new CountDownLatch(1);
+
+            Future<Order> requestA = pool.submit(() -> {
+                start.await();
+                return a.buy(clientA, orderA);
+            });
+
+            Future<Order> requestB = pool.submit(() -> {
+                start.await();
+                return b.buy(clientB, orderB);
+            });
+
+            start.countDown();
+
+            requestA.get(30, TimeUnit.SECONDS);
+            requestB.get(30, TimeUnit.SECONDS);
+
+        } finally {
+            pool.shutdownNow();
+        }
+
+        Order resultA = awaitFinalOrder(a, clientA, orderA);
+        Order resultB = awaitFinalOrder(b, clientB, orderB);
+
+        List<Order.Status> statuses = List.of(
+            resultA.status(),
+            resultB.status()
+        );
+
+        equal(
+            Collections.frequency(
+                statuses, Order.Status.COMPLETED
+            ),
+            1,
+            "exactly one successful purchase"
+        );
+
+        equal(
+            Collections.frequency(
+                statuses, Order.Status.REJECTED
+            ),
+            1,
+            "exactly one rejected purchase"
+        );
+
+        until(
+            () -> a.getProduct(productId).stock() == 0 &&
+                  b.getProduct(productId).stock() == 0,
+            "last unit sold exactly once"
+        );
+
+        for (Order result : List.of(resultA, resultB)) {
+            Map<String, Integer> expected =
+                result.status() == Order.Status.COMPLETED
+                    ? Map.of()
+                    : Map.of(productId, 1);
+
+            until(() -> {
+                Cart cart = a.getCart(result.clientId()).cart();
+
+                return cart.items().equals(expected) &&
+                       cart.pendingOrderId() == null;
+
+            }, "correct cart after competing purchase");
+        }
+
+        pass("concurrent purchases cannot oversell stock");
+    }
+
     public static void main(String[] args) throws Exception {
         switch(args[0]) {
             case "probe" -> shop(Integer.parseInt(args[1])).listProducts();
@@ -688,6 +813,10 @@ public final class IntegrationTests {
             );
             case "pending-order" -> pendingOrder(
                 args[1],
+                Integer.parseInt(args[2])
+            );
+            case "competing-orders" -> competingOrders(
+                Integer.parseInt(args[1]),
                 Integer.parseInt(args[2])
             );
             default -> throw new IllegalArgumentException("Unknown test: "+args[0]);
