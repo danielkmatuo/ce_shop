@@ -313,230 +313,203 @@ public final class IntegrationTests {
         }
     }
 
-    static void orders(int first, int second, String address) throws Exception {
+    static void orders(
+        int first,
+        int second,
+        String address
+    ) throws Exception {
+
         Shop a = shop(first);
         Shop b = shop(second);
 
-        UUID clientId = UUID.randomUUID();
-        UUID otherClient = UUID.randomUUID();
+        UUID client = UUID.randomUUID();
         UUID orderId = UUID.randomUUID();
 
-        a.connect(clientId);
-        b.connect(otherClient);
+        a.connect(client);
 
-        List<Product> original = a.listProducts();
+        int keyboardStock = a.getProduct("001").stock();
+        int mouseStock = a.getProduct("002").stock();
 
         // Empty cart validation.
         try {
-            a.buy(clientId, orderId);
-
+            a.buy(client, orderId);
             throw new AssertionError(
-                "Empty cart purchase must fail"
+                "Empty purchase must fail"
             );
-
         } catch (PurchaseException expected) {
-            // Expected behavior.
+            // Expected.
         }
 
         equal(
-            a.getOrderStatus(clientId, orderId),
+            a.getOrderStatus(client, orderId),
             null,
-            "invalid submission must not create an order"
+            "invalid submission creates no order"
         );
 
-        a.addToCart(clientId, "001");
-        a.addToCart(clientId, "001");
-        a.addToCart(clientId, "002");
+        // Successful multi-product purchase.
+        a.addToCart(client, "001");
+        a.addToCart(client, "001");
+        b.addToCart(client, "002");
 
-        // Concurrent submission of the same purchase
-        // through two different servers.
-
+        // Concurrent duplicate submission.
         ExecutorService pool =
             Executors.newFixedThreadPool(2);
 
-        Order submitted;
-
         try {
-            CountDownLatch start =
-                new CountDownLatch(1);
+            CountDownLatch start = new CountDownLatch(1);
 
             Future<Order> requestA = pool.submit(() -> {
                 start.await();
-                return a.buy(clientId, orderId);
+                return a.buy(client, orderId);
             });
 
             Future<Order> requestB = pool.submit(() -> {
                 start.await();
-                return b.buy(clientId, orderId);
+                return b.buy(client, orderId);
             });
 
             start.countDown();
 
-            submitted = requestA.get(
-                30, TimeUnit.SECONDS
-            );
+            for (Future<Order> request :
+                    List.of(requestA, requestB)) {
 
-            equal(
-                requestB.get(30, TimeUnit.SECONDS),
-                submitted,
-                "concurrent duplicate submission"
-            );
+                Order submitted = request.get(
+                    30, TimeUnit.SECONDS
+                );
 
+                equal(
+                    submitted.id(),
+                    orderId,
+                    "duplicate order identifier"
+                );
+
+                equal(
+                    submitted.items(),
+                    Map.of("001", 2, "002", 1),
+                    "immutable order snapshot"
+                );
+            }
         } finally {
             pool.shutdownNow();
         }
 
-        equal(
-            submitted.id(),
-            orderId,
-            "order identifier"
-        );
+        Order result = awaitFinalOrder(b, client, orderId);
 
         equal(
-            submitted.status(),
-            Order.Status.PENDING,
-            "initial order status"
+            result.status(),
+            Order.Status.COMPLETED,
+            "successful purchase"
         );
 
+        until(() ->
+            a.getProduct("001").stock() == keyboardStock - 2 &&
+            a.getProduct("002").stock() == mouseStock - 1,
+            "inventory updated"
+        );
+
+        until(() ->
+            b.getCart(client).cart().items().isEmpty() &&
+            b.getCart(client).cart().pendingOrderId() == null,
+            "completed purchase clears cart"
+        );
+
+        // Retrying a completed purchase.
         equal(
-            submitted.items(),
-            Map.of("001", 2, "002", 1),
-            "immutable order snapshot"
-        );
-
-        until(
-            () -> orderId.toString().equals(
-                b.getCart(clientId).cart().pendingOrderId()
-            ),
-            "cart must be frozen"
-        );
-
-        equal(
-            b.addToCart(clientId, "003"),
-            "Your cart has a pending order.",
-            "pending cart rejects ADD"
+            b.buy(client, orderId),
+            result,
+            "completed order retry"
         );
 
         equal(
-            b.removeFromCart(clientId, "001"),
-            "Your cart has a pending order.",
-            "pending cart rejects REMOVE"
+            a.getProduct("001").stock(),
+            keyboardStock - 2,
+            "duplicate does not decrement stock"
         );
 
-        // Repeating the same order is allowed.
-
-        equal(
-            b.buy(clientId, orderId),
-            submitted,
-            "idempotent cross-server retry"
-        );
-
-        equal(
-            b.getOrderStatus(clientId, orderId),
-            submitted,
-            "cross-server status lookup"
-        );
-
-        // A different order cannot be submitted
-        // while the cart is frozen.
-
-        UUID secondOrderId = UUID.randomUUID();
+        // Another client cannot reuse the order ID.
+        UUID other = UUID.randomUUID();
+        b.connect(other);
+        b.addToCart(other, "003");
 
         try {
-            a.buy(clientId, secondOrderId);
-
+            b.buy(other, orderId);
             throw new AssertionError(
-                "Second pending order must fail"
+                "Another client cannot reuse order ID"
             );
-
         } catch (PurchaseException expected) {
-            // Expected behavior.
+            // Expected.
         }
 
         equal(
-            a.getOrderStatus(clientId, secondOrderId),
-            null,
-            "refused submission creates no order"
-        );
-
-        // Another client cannot reuse this order ID.
-
-        b.addToCart(otherClient, "003");
-
-        try {
-            b.buy(otherClient, orderId);
-
-            throw new AssertionError(
-                "Another client must not reuse an order ID"
-            );
-
-        } catch (PurchaseException expected) {
-            // Expected behavior.
-        }
-
-        equal(
-            b.getOrderStatus(otherClient, orderId),
+            b.getOrderStatus(other, orderId),
             null,
             "another client's order is unavailable"
         );
 
-        cart(
-            b, otherClient,
-            Map.of("003", 1),
-            90000
+        pass(
+            "successful atomic checkout and duplicate detection"
         );
 
-        // Verify the actual ZooKeeper state.
+        // Purchase rejection and atomic rollback.
+        UUID rejectedId = UUID.randomUUID();
+
+        a.addToCart(client, "001");
+
+        for (int i = 0; i < mouseStock; i++) {
+            a.addToCart(client, "002");
+        }
+
+        Map<String, Integer> expectedCart =
+            Map.of("001", 1, "002", mouseStock);
+
+        a.buy(client, rejectedId);
+
+        Order rejected = awaitFinalOrder(
+            b, client, rejectedId
+        );
+
+        equal(
+            rejected.status(),
+            Order.Status.REJECTED,
+            "insufficient stock"
+        );
+
+        equal(
+            b.getProduct("001").stock(),
+            keyboardStock - 2,
+            "rejection preserves keyboard stock"
+        );
+
+        equal(
+            b.getProduct("002").stock(),
+            mouseStock - 1,
+            "rejection preserves mouse stock"
+        );
+
+        until(() ->
+            a.getCart(client).cart().items().equals(expectedCart) &&
+            a.getCart(client).cart().pendingOrderId() == null,
+            "rejected cart preserved and unfrozen"
+        );
+
+        equal(
+            a.buy(client, rejectedId),
+            rejected,
+            "rejected order retry"
+        );
 
         try (ZooKeeper zk = connect(address)) {
-
             Queue queue = new Queue(zk);
 
             until(
-                () -> zk.getChildren(
-                    "/ce_shop/queue", false
-                ).size() == 1,
-                "exactly one queue entry"
-            );
-
-            equal(
-                queue.peek().orderId(),
-                orderId,
-                "queue references submitted order"
-            );
-
-            equal(
-                zk.getChildren(
-                    "/ce_shop/orders", false
-                ).size(),
-                1,
-                "exactly one persistent order"
-            );
-
-            until(
-                () -> zk.getChildren(
-                    CART_LOCKS + clientId, false
-                ).isEmpty(),
-                "checkout lock released"
+                () -> queue.peek() == null,
+                "queue empty after finalization"
             );
         }
 
-        equal(
-            a.listProducts(),
-            original,
-            "submission does not modify stock"
-        );
-
-        cart(
-            a,
-            clientId,
-            Map.of("001", 2, "002", 1),
-            38000
-        );
-
         pass(
-            "atomic order submission, duplicate detection, "
-            + "cart freezing and cross-server status"
+            "atomic rejection, cart recovery "
+            + "and queue cleanup"
         );
     }
 
@@ -608,57 +581,69 @@ public final class IntegrationTests {
 
         Shop survivor = shop(port);
 
-        try (ZooKeeper zk = connect(address)) {
+        UUID client = UUID.randomUUID();
+        UUID orderId = UUID.randomUUID();
 
+        survivor.connect(client);
+
+        int originalStock =
+            survivor.getProduct("001").stock();
+
+        survivor.addToCart(client, "001");
+
+        survivor.buy(client, orderId);
+
+        Order result = awaitFinalOrder(
+            survivor, client, orderId
+        );
+
+        equal(
+            result.status(),
+            Order.Status.COMPLETED,
+            "new leader processes orders"
+        );
+
+        until(() ->
+            survivor.getProduct("001").stock()
+                == originalStock - 1,
+            "stock updated by successor"
+        );
+
+        until(() ->
+            survivor.getCart(client).cart().items().isEmpty() &&
+            survivor.getCart(client).cart().pendingOrderId() == null,
+            "successor clears cart"
+        );
+
+        try (ZooKeeper zk = connect(address)) {
             Queue queue = new Queue(zk);
 
-            Queue.Entry entry = queue.peek();
-
-            check(
-                entry != null,
-                "pending order must survive leader failure"
-            );
-
-            byte[] data = zk.getData(
-                "/ce_shop/orders/" + entry.orderId(),
-                false,
-                null
-            );
-
-            Order stored = server.ZkUtils.deserialize(
-                data, Order.class
-            );
-
-            Order result = survivor.getOrderStatus(
-                stored.clientId(),
-                stored.id()
-            );
-
-            equal(
-                result,
-                stored,
-                "surviving server retrieves pending order"
-            );
-
-            equal(
-                result.status(),
-                Order.Status.PENDING,
-                "order remains pending"
-            );
-
             until(
-                () -> result.id().toString().equals(
-                    survivor.getCart(result.clientId())
-                        .cart().pendingOrderId()
-                ),
-                "cart remains frozen"
-            );
-
-            pass(
-                "pending order and frozen cart survive "
-                + "leader failure"
+                () -> queue.peek() == null,
+                "successor consumes queue"
             );
         }
+
+        pass("new leader successfully processes purchases");
+    }
+
+    static Order awaitFinalOrder(
+        Shop shop,
+        UUID clientId,
+        UUID orderId
+    ) throws Exception {
+
+        until(() -> {
+            Order order = shop.getOrderStatus(
+                clientId, orderId
+            );
+
+            return order != null &&
+                order.status() != Order.Status.PENDING;
+
+        }, "order finalization");
+
+        return shop.getOrderStatus(clientId, orderId);
     }
 
     public static void main(String[] args) throws Exception {
