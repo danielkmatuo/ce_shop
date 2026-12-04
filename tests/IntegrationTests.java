@@ -771,6 +771,36 @@ public final class IntegrationTests {
         pass("concurrent purchases cannot oversell stock");
     }
 
+    static void discovery(
+        String address,
+        String[] ports
+    ) throws Exception {
+
+        Set<Integer> expected = new HashSet<>();
+
+        for (String port : ports) {
+            expected.add(Integer.parseInt(port));
+        }
+
+        try (ZooKeeper zk = connect(address)) {
+            until(() -> {
+                var endpoints = ServerDirectory.discover(zk);
+
+                Set<Integer> actual = new HashSet<>();
+
+                for (var endpoint : endpoints) {
+                    actual.add(endpoint.port());
+                }
+
+                return actual.equals(expected) &&
+                       endpoints.size() == expected.size();
+
+            }, "expected registered servers");
+
+            pass("server discovery: " + expected);
+        }
+    }
+
     public static void main(String[] args) throws Exception {
         switch(args[0]) {
             case "probe" -> shop(Integer.parseInt(args[1])).listProducts();
@@ -818,6 +848,10 @@ public final class IntegrationTests {
             case "competing-orders" -> competingOrders(
                 Integer.parseInt(args[1]),
                 Integer.parseInt(args[2])
+            );
+            case "discovery" -> discovery(
+                args[1],
+                Arrays.copyOfRange(args, 2, args.length)
             );
             default -> throw new IllegalArgumentException("Unknown test: "+args[0]);
         }

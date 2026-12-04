@@ -167,7 +167,7 @@ rejected() {
 cli() {
     local port=$1 log=$WORK/cli.log expected count
     LOGS+=("$log")
-    timeout -k 5s 40s java -cp "$CP" client.ShopClient 127.0.0.1 "$port" > "$log" 2>&1 <<'COMMANDS' || fail 'CLI exited unsuccessfully'
+    timeout -k 5s 40s java -cp "$CP" client.ShopClient "$address" > "$log" 2>&1 <<'COMMANDS' || fail 'CLI exited unsuccessfully'
 LIST
 GET 001
 GET 999
@@ -232,17 +232,22 @@ run() {
     if open_port "$port_a"; then fail 'RMI must not listen before barrier release'; fi
     start_server server-b "$address" "$port_b" 2; b=$PID; b_log=$LOG
     ready "$a" "$a_log" "$port_a"; ready "$b" "$b_log" "$port_b"
+    java_test 90 discovery "$address" "$port_a" "$port_b"
     pass 'fresh runtime resets barrier; two participants release it'
     start_server late-joiner "$address" "$port_c" 2; c=$PID; c_log=$LOG
     ready "$c" "$c_log" "$port_c"
+    java_test 90 discovery "$address" "$port_a" "$port_b" "$port_c"
     wait_log "$c" "$c_log" '[BARRIER] Already released.'
     stop "$c"
+    java_test 90 discovery "$address" "$port_a" "$port_b"
     pass 'third server bypasses released barrier'
-    cli "$port_a"
+    cli "$address"
     java_test 120 rmi "$port_a" "$port_b" "$address"
     java_test 120 locks "$address"
     java_test 120 queue "$address"
     java_test 120 orders "$port_a" "$port_b" "$address"
+    java_test 120 orders "$port_a" "$port_b" "$address"
+    java_test 120 competing-orders "$port_a" "$port_b"
     root=/ce_shop/locks/process-crash-test
     spawn lock-owner java -cp "$CP" IntegrationTests hold-lock "$address" "$root"; owner=$PID
     wait_log "$owner" "$LOG" 'TEST LOCK HELD'
@@ -290,7 +295,7 @@ run() {
     wait_log "$follower" "$follower_log" '[ELECTION] Role: LEADER'
 
     java_test 90 election "$address" 1 "$follower_port"
-
+    java_test 90 discovery "$address" "$follower_port"
     java_test 15 probe "$follower_port"
 
     java_test 90 pending-order "$address" "$follower_port"

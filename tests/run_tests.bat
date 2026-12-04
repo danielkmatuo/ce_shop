@@ -165,11 +165,11 @@ function Rejected-Shop($Child, [string]$Message) {
     Pass "startup rejects $Message"
 }
 
-function Test-Cli([int]$Port) {
+function Test-Cli([string]$Address) {
     $commands = @('LIST','GET 001','GET 999','GET abc','GET','BOGUS','CART','ADD 001','ADD 001','ADD 002','CART','REMOVE 001','CART','REMOVE 001','REMOVE 001','ADD 999','REMOVE 002','CART','EXIT')
     $inputPath = Join-Path $script:work 'cli-input.txt'
     [System.IO.File]::WriteAllLines($inputPath, [string[]]$commands, $utf8)
-    $child = Start-Child -Name 'cli' -Executable $script:java -Argv @('-cp', $script:cp, 'client.ShopClient', '127.0.0.1', "$Port") -InputFile $inputPath
+    $child = Start-Child -Name 'cli' -Executable $script:java -Argv @('-cp', $script:cp, 'client.ShopClient', $Address) -InputFile $inputPath
     $code = Wait-Exit $child 40
     $output = Read-Log $child.Out
     $expected = @('Keyboard','Mouse','Monitor','Product not found: 999','Product not found: abc','Usage: GET <id>','Unknown command.','Your cart is empty.','Product added.','Product removed.','001 x2','002 x1','Total: R$ 380.00','Total: R$ 230.00','Product is not in your cart.','Product not found.')
@@ -227,17 +227,25 @@ try {
     $b = Start-Shop -Name 'server-b' -Address $address -Port $portB -Size 2
     Ready-Shop $a $portA
     Ready-Shop $b $portB
+    Java-Test -TestArgs @(
+        'discovery', $address, "$portA", "$portB"
+    )
     Pass 'fresh runtime resets barrier; two participants release it'
     $c = Start-Shop -Name 'late-joiner' -Address $address -Port $portC -Size 2
     Ready-Shop $c $portC
+    Java-Test -TestArgs @(
+        'discovery', $address, "$portA", "$portB", "$portC"
+    )
     Wait-Log $c '[BARRIER] Already released.'
     Stop-Child $c
     Pass 'third server bypasses released barrier'
-    Test-Cli $portA
+    Test-Cli $address
     Java-Test -TestArgs @('rmi', "$portA", "$portB", $address) -Seconds 120
     Java-Test -TestArgs @('locks', $address) -Seconds 120
     Java-Test -TestArgs @('queue', $address) -Seconds 120
     Java-Test -TestArgs @('orders', "$portA", "$portB", $address) -Seconds 120
+    Java-Test -TestArgs @('orders', "$portA", "$portB", $address) -Seconds 120
+    Java-Test -TestArgs @('competing-orders', "$portA", "$portB") -Seconds 120
 
     $lockRoot = '/ce_shop/locks/process-crash-test'
     $owner = Start-Child -Name 'lock-owner' -Executable $script:java -Argv @('-cp', $script:cp, 'IntegrationTests', 'hold-lock', $address, $lockRoot)
@@ -284,6 +292,10 @@ try {
 
     Java-Test -TestArgs @(
         'election', $address, '1', "$followerPort"
+    )
+
+    Java-Test -TestArgs @(
+        'discovery', $address, "$followerPort"
     )
 
     Java-Test -TestArgs @(

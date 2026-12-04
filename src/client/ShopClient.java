@@ -5,41 +5,107 @@ import shared.Shop;
 import shared.Product;
 import shared.Order;
 import shared.PurchaseException;
+import shared.ServerDirectory;
 
+import org.apache.zookeeper.ZooKeeper;
+import org.apache.zookeeper.Watcher;
 import java.io.BufferedReader;
 import java.io.InputStreamReader;
 
 import java.rmi.RemoteException;
 import java.rmi.registry.Registry;
 import java.rmi.registry.LocateRegistry;
+import java.rmi.NotBoundException;
 
 import java.util.List;
 import java.util.UUID;
+import java.util.Collections;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 public class ShopClient {
-    public static void main(String[] args) throws Exception {
-        String hostname = args[0];
-        int port = Integer.parseInt(args[1]);
+    private record Connection(Shop shop, int clientNumber) {}
 
-        Registry registry = LocateRegistry.getRegistry(hostname, port);
+    private static Connection connect(ZooKeeper zk, UUID clientId) throws Exception {
 
-        Shop shop = (Shop) registry.lookup("Shop");
+        for (int attempt = 0; attempt < 3; attempt++) {
+            List<ServerDirectory.Endpoint> endpoints = ServerDirectory.discover(zk);
 
+            Collections.shuffle(endpoints);
+
+            for (var endpoint : endpoints) {
+                try {
+                    Registry registry = LocateRegistry.getRegistry(endpoint.host(), endpoint.port());
+
+                    Shop shop = (Shop) registry.lookup(endpoint.service());
+
+                    shop.connect(clientId);
+
+                    int number = shop.registerClient();
+
+                    System.out.println("Connected to Shop Server: " + endpoint.host() + ":" + endpoint.port());
+
+                    return new Connection(shop, number);
+
+                } catch (RemoteException | NotBoundException e) {
+                    System.out.println("Server unavailable: " + endpoint.host() + ":" + endpoint.port());
+                }
+            }
+
+            if (attempt < 2) {
+                Thread.sleep(1000);
+            }
+        }
+
+        return null;
+    }
+
+    private static void runClient(ZooKeeper zk) throws Exception {
         UUID clientId = UUID.randomUUID();
-        shop.connect(clientId);
 
-        int clientNumber = shop.registerClient();
-        String clientName = "CLIENT " + clientNumber;
+        Connection connection = connect(zk, clientId);
+
+        if (connection == null) {
+            System.out.println("No shop servers available.");
+            return;
+        }
+    }
+
+    public static void main(String[] args) throws Exception {
+        if (args.length != 1) {
+            System.out.println("Usage: ShopClient <zkAddress>");
+            return;
+        }
+
+        CountDownLatch connected = new CountDownLatch(1);
+
+        try (ZooKeeper zk = new ZooKeeper(args[0], 3000, event -> {
+                if (event.getState() ==
+                    Watcher.Event.KeeperState.SyncConnected) {
+
+                    connected.countDown();
+                }
+            }
+        )) {
+            if (!connected.await(10, TimeUnit.SECONDS)) {
+                System.out.println("Could not connect to ZooKeeper.");
+
+                return;
+            }
+
+            runClient(zk);
+        }
 
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
 
-        System.out.println("Connected to Shop Server.");
         System.out.println("Commands: LIST, GET <id>, CART, ADD <id>, REMOVE <id>, BUY, STATUS <orderId>, EXIT");
 
         UUID retryOrderId = null;
 
         while (true) {
+            String clientName = connection == null ? "CLIENT (disconnected)" : "CLIENT " + connection.clientNumber();
             System.out.print(clientName + "$ ");
+
             String command = input.readLine();
 
             if (command == null) {
@@ -53,6 +119,21 @@ public class ShopClient {
             String[] parts = command.trim().split("\\s+");
 
             try {
+                if (parts[0].equalsIgnoreCase("EXIT")) {
+                    return;
+                }
+
+                if (connection == null) {
+                    connection = connect(zk, clientId);
+
+                    if (connection == null) {
+                        System.out.println("No shop servers available.");
+                        continue;
+                    }
+                }
+
+                Shop shop = connection.shop();
+
                 switch (parts[0].toUpperCase()) {
 
                     case "LIST":
@@ -148,6 +229,8 @@ public class ShopClient {
 
                             retryOrderId = null;
                         } catch (RemoteException e) {
+                            connection = null;
+
                             System.out.println("Could not confirm order submission.");
                             System.out.println("Use BUY again to retry the same order.");
                         }
@@ -197,6 +280,10 @@ public class ShopClient {
 
             } catch (RemoteException e) {
                 System.out.println("Request failed: " + e.getMessage());
+
+                connection = null;
+
+                System.out.println("Will reconnect on the next command. " + "Check your cart before retrying a modification.");
             }
         }
     }

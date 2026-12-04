@@ -127,9 +127,9 @@ class Suite:
             raise AssertionError('Expected startup failure: ' + message)
         print('PASS: startup rejects ' + message, flush=True)
 
-    def cli(self, port):
+    def cli(self, address):
         commands = 'LIST\nGET 001\nGET 999\nGET abc\nGET\nBOGUS\nCART\nADD 001\nADD 001\nADD 002\nCART\nREMOVE 001\nCART\nREMOVE 001\nREMOVE 001\nADD 999\nREMOVE 002\nCART\nEXIT\n'
-        result = subprocess.run(['java','-cp',self.cp,'client.ShopClient','127.0.0.1',str(port)], input=commands, text=True, capture_output=True, timeout=40, cwd=ROOT)
+        result = subprocess.run(['java','-cp',self.cp,'client.ShopClient', address], input=commands, text=True, capture_output=True, timeout=40, cwd=ROOT)
         expected = ['Keyboard','Mouse','Monitor','Product not found: 999','Product not found: abc','Usage: GET <id>','Unknown command.','Your cart is empty.','Product added.','Product removed.','001 x2','002 x1','Total: R$ 380.00','Total: R$ 230.00','Product is not in your cart.','Product not found.']
         if result.returncode or any(x not in result.stdout for x in expected) or result.stdout.count('Your cart is empty.') != 2 or 'Request failed:' in result.stdout:
             raise AssertionError('CLI smoke test failed:\n'+result.stdout+'\n'+result.stderr)
@@ -164,17 +164,22 @@ class Suite:
             raise AssertionError('RMI must not listen before barrier release')
         b = self.server('server-b',address,port_b,2)
         self.ready(a,port_a); self.ready(b,port_b)
+        self.test('discovery', address, port_a, port_b)
         print('PASS: fresh runtime resets barrier; two participants release it',flush=True)
         c = self.server('late-joiner',address,port_c,2)
         self.ready(c,port_c)
+        self.test('discovery', address, port_a, port_b, port_c)
         self.wait_log(*c,'[BARRIER] Already released.')
         self.stop(c[0])
+        self.test('discovery', address, port_a, port_b)
         print('PASS: third server bypasses released barrier',flush=True)
-        self.cli(port_a)
+        self.cli(address)
         self.test('rmi',port_a,port_b,address,timeout=120)
         self.test('locks',address,timeout=120)
         self.test('queue', address, timeout=120)
         self.test('orders', port_a, port_b, address, timeout=120)
+        self.test('orders', port_a, port_b, address, timeout=120)
+        self.test('competing-orders', port_a, port_b, timeout=120)
         root = '/ce_shop/locks/process-crash-test'
         owner = self.spawn('lock-owner',['java','-cp',self.cp,'IntegrationTests','hold-lock',address,root])
         self.wait_log(*owner,'TEST LOCK HELD')
@@ -221,7 +226,7 @@ class Suite:
         )
 
         self.test('probe', follower_port)
-
+        self.test('discovery', address, follower_port)
         self.test(
             'pending-order', address, follower_port
         )

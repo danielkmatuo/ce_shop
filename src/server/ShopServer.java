@@ -6,6 +6,7 @@ import shared.Cart;
 import shared.CartSnapshot;
 import shared.Order;
 import shared.PurchaseException;
+import shared.ServerDirectory;
 
 import java.util.UUID;
 import java.util.List;
@@ -228,6 +229,9 @@ public class ShopServer implements Shop {
             Registry registry = LocateRegistry.createRegistry(rmiPort);
 
             registry.rebind("Shop", stub);
+
+            String host = System.getProperty("java.rmi.server.hostname", "localhost");
+            ServerDirectory.register(zk, host, rmiPort);
 
             Thread electionThread = new Thread(() -> {
                 try {
