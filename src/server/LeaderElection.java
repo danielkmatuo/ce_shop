@@ -110,9 +110,7 @@ public final class LeaderElection {
         processor.run(path);
     }
 
-    public void run(OrderProcessor processor)
-        throws Exception {
-
+    public void run(OrderProcessor processor) throws Exception {
         String leaderPath = elect();
 
         holdLeadership(leaderPath, processor);

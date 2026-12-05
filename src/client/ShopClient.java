@@ -22,12 +22,123 @@ import java.util.UUID;
 import java.util.Collections;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.TreeMap;
+import java.util.Locale;
 
 public class ShopClient {
     private record Connection(Shop shop, int clientNumber) {}
 
-    private static Connection connect(ZooKeeper zk, UUID clientId) throws Exception {
+    private static String formatPrice(long cents) {
+        return String.format("R$ %d.%02d", cents / 100, cents % 100);
+    }
 
+    private static void printProducts(List<Product> products) {
+        System.out.println();
+
+        System.out.printf("%-6s %-20s %15s %8s%n", "ID", "PRODUTO", "PRECO", "ESTOQUE");
+
+        System.out.println("-".repeat(52));
+
+        for (Product product : products) {
+            System.out.printf(
+                "%-6s %-20s %15s %8d%n",
+                product.id(),
+                product.name(),
+                formatPrice(product.priceCents()),
+                product.stock()
+            );
+        }
+
+        System.out.println("-".repeat(52));
+
+        System.out.println(products.size() + " produtos no catalogo.");
+
+        System.out.println();
+    }
+
+    private static void printCart(Shop shop, CartSnapshot snapshot) throws RemoteException {
+        if (snapshot.cart().pendingOrderId() != null) {
+            System.out.println("Pedido pendente: " + snapshot.cart().pendingOrderId());
+        }
+
+        if (snapshot.cart().items().isEmpty()) {
+            System.out.println("Carrinho vazio.");
+            return;
+        }
+
+        System.out.println();
+
+        System.out.printf("%-16s %-20s %15s%n", "ITEM", "PRODUTO", "SUBTOTAL");
+
+        System.out.println("-".repeat(53));
+
+        var items = new TreeMap<>(
+            snapshot.cart().items()
+        );
+
+        for (var item : items.entrySet()) {
+            Product product = shop.getProduct(item.getKey());
+
+            String description = item.getKey() + " x" + item.getValue();
+
+            if (product == null) {
+                System.out.printf("%-16s %-20s %15s%n", description, "Indisponivel", "-");
+
+                continue;
+            }
+
+            long subtotal = (long) product.priceCents() * item.getValue();
+
+            System.out.printf(
+                "%-16s %-20s %15s%n",
+                description,
+                product.name(),
+                formatPrice(subtotal)
+            );
+        }
+
+        System.out.println("-".repeat(53));
+
+        System.out.println("Total: " + formatPrice(snapshot.totalCents()));
+
+        System.out.println();
+    }
+
+    private static void printOrder(Order order) {
+        System.out.println();
+        System.out.println("-".repeat(48));
+
+        System.out.println("orderID: " + order.id());
+        System.out.println("Status: " + order.status());
+        System.out.println(order.message());
+
+        if (order.status() == Order.Status.PENDING) {
+            System.out.println("Verifique o estado com: STATUS " + order.id());
+        }
+
+        System.out.println("-".repeat(48));
+        System.out.println();
+    }
+
+    private static void printHelp() {
+        System.out.println();
+        System.out.println("Comandos:");
+        System.out.println();
+
+        System.out.println("  LIST              Lista produtos");
+        System.out.println("  GET <id>          Mostra detalhes do produto");
+        System.out.println("  CART              Mostra carrinho");
+        System.out.println("  ADD <id>          Adiciona produto");
+        System.out.println("  REMOVE <id>       Remove produto");
+        System.out.println("  BUY               Envia compra");
+        System.out.println("  STATUS <orderId>  Verifica status da compra");
+        System.out.println("  HELP              Mostra comandos disponiveis");
+        System.out.println("  EXIT              Encerra client");
+
+        System.out.println();
+    }
+
+    private static Connection connect(ZooKeeper zk, UUID clientId) throws Exception {
         for (int attempt = 0; attempt < 3; attempt++) {
             List<ServerDirectory.Endpoint> endpoints = ServerDirectory.discover(zk);
 
@@ -43,12 +154,12 @@ public class ShopClient {
 
                     int number = shop.registerClient();
 
-                    System.out.println("Connected to Shop Server: " + endpoint.host() + ":" + endpoint.port());
+                    System.out.println("Conectado ao servidor: " + endpoint.host() + ":" + endpoint.port());
 
                     return new Connection(shop, number);
 
                 } catch (RemoteException | NotBoundException e) {
-                    System.out.println("Server unavailable: " + endpoint.host() + ":" + endpoint.port());
+                    System.out.println("Servidor indisponivel: " + endpoint.host() + ":" + endpoint.port());
                 }
             }
 
@@ -62,7 +173,7 @@ public class ShopClient {
 
     public static void main(String[] args) throws Exception {
         if (args.length != 1) {
-            System.out.println("Usage: ShopClient <zkAddress>");
+            System.out.println("Modo de uso: ShopClient <zkAddress>");
             return;
         }
 
@@ -77,7 +188,7 @@ public class ShopClient {
             }
         )) {
             if (!connected.await(10, TimeUnit.SECONDS)) {
-                System.out.println("Could not connect to ZooKeeper.");
+                System.out.println("Nao foi possivel se conectar ao ZooKeeper.");
                 return;
             }
 
@@ -91,17 +202,17 @@ public class ShopClient {
         Connection connection = connect(zk, clientId);
 
         if (connection == null) {
-            System.out.println("No shop servers available.");
+            System.out.println("Nenhum servidor disponivel.");
             return;
         }
         BufferedReader input = new BufferedReader(new InputStreamReader(System.in));
 
-        System.out.println("Commands: LIST, GET <id>, CART, ADD <id>, REMOVE <id>, BUY, STATUS <orderId>, EXIT");
+        System.out.println("Digite HELP para ver comandos disponiveis.");
 
         UUID retryOrderId = null;
 
         while (true) {
-            String clientName = connection == null ? "CLIENT (disconnected)" : "CLIENT " + connection.clientNumber();
+            String clientName = connection == null ? "CLIENT (desconectado)" : "CLIENT " + connection.clientNumber();
             System.out.print(clientName + "$ ");
 
             String command = input.readLine();
@@ -115,74 +226,57 @@ public class ShopClient {
             }
 
             String[] parts = command.trim().split("\\s+");
+            String action = parts[0].toUpperCase(Locale.ROOT);
+
+            if (action.equals("EXIT")) {
+                return;
+            }
+
+            if (action.equals("HELP")) {
+                printHelp();
+                continue;
+            }
 
             try {
-                if (parts[0].equalsIgnoreCase("EXIT")) {
-                    return;
-                }
-
                 if (connection == null) {
                     connection = connect(zk, clientId);
 
                     if (connection == null) {
-                        System.out.println("No shop servers available.");
+                        System.out.println("Nenhum servidor disponivel");
                         continue;
                     }
                 }
 
                 Shop shop = connection.shop();
 
-                switch (parts[0].toUpperCase()) {
-
+                switch (action) {
                     case "LIST":
-                        List<Product> products = shop.listProducts();
-
-                        for (Product p : products) {
-                            System.out.println(p);
-                        }
-
+                        printProducts(shop.listProducts());
                         break;
 
                     case "GET":
                         if (parts.length != 2) {
-                            System.out.println("Usage: GET <id>");
+                            System.out.println("Modo de uso: GET <id>");
                             break;
                         }
 
                         Product product = shop.getProduct(parts[1]);
 
                         if (product == null) {
-                            System.out.println("Product not found: " + parts[1]);
+                            System.out.println("Produto nao encontrado: " + parts[1]);
                         } else {
-                            System.out.println(product);
+                            printProducts(List.of(product));
                         }
 
                         break;
 
                     case "CART":
-                        CartSnapshot snapshot = shop.getCart(clientId);
-
-                        if (snapshot.cart().pendingOrderId() != null) {
-                            System.out.println("Pending order: " + snapshot.cart().pendingOrderId());
-                        }
-
-                        if (snapshot.cart().items().isEmpty()) {
-                            System.out.println("Your cart is empty.");
-                            break;
-                        }
-
-                        for (var item : snapshot.cart().items().entrySet()) {
-                            System.out.printf("%s x%d%n", item.getKey(), item.getValue());
-                        }
-
-                        System.out.printf(
-                            "Total: R$ %d.%02d%n", snapshot.totalCents() / 100, snapshot.totalCents() % 100);
-
+                        printCart(shop, shop.getCart(clientId));
                         break;
 
                     case "ADD":
                         if (parts.length != 2) {
-                            System.out.println("Usage: ADD <id>");
+                            System.out.println("Modo de uso: ADD <id>");
                             break;
                         }
 
@@ -192,7 +286,7 @@ public class ShopClient {
 
                     case "REMOVE":
                         if (parts.length != 2) {
-                            System.out.println("Usage: REMOVE <id>");
+                            System.out.println("Modo de uso: REMOVE <id>");
                             break;
                         }
 
@@ -202,7 +296,7 @@ public class ShopClient {
 
                     case "BUY": {
                         if (parts.length != 1) {
-                            System.out.println("Usage: BUY");
+                            System.out.println("Modo de uso: BUY");
                             break;
                         }
 
@@ -210,12 +304,13 @@ public class ShopClient {
                             retryOrderId = UUID.randomUUID();
                         }
 
-                        System.out.println("Submitting order: " + retryOrderId);
+                        System.out.println("Enviando pedido: " + retryOrderId);
+                        printOrder(order);
 
                         try {
                             Order order = shop.buy(clientId, retryOrderId);
 
-                            System.out.println("Order ID: " + order.id());
+                            System.out.println("orderID: " + order.id());
 
                             System.out.println("Status: " + order.status());
 
@@ -229,8 +324,8 @@ public class ShopClient {
                         } catch (RemoteException e) {
                             connection = null;
 
-                            System.out.println("Could not confirm order submission.");
-                            System.out.println("Use BUY again to retry the same order.");
+                            System.out.println("Nao foi possivel confirmar o envio do pedido.");
+                            System.out.println("Use BUY para tentar novamente o mesmo pedido.");
                         }
 
                         break;
@@ -238,7 +333,7 @@ public class ShopClient {
 
                     case "STATUS": {
                         if (parts.length != 2) {
-                            System.out.println("Usage: STATUS <orderId>");
+                            System.out.println("Modo de uso: STATUS <orderId>");
                             break;
                         }
 
@@ -247,7 +342,7 @@ public class ShopClient {
                         try {
                             orderId = UUID.fromString(parts[1]);
                         } catch (IllegalArgumentException e) {
-                            System.out.println("Invalid order ID.");
+                            System.out.println("orderID invalido.");
                             break;
                         }
 
@@ -255,13 +350,11 @@ public class ShopClient {
                             Order order = shop.getOrderStatus(clientId, orderId);
 
                             if (order == null) {
-                                System.out.println("Order not found.");
+                                System.out.println("Pedido nao encontrado.");
                                 break;
                             }
 
-                            System.out.println("Order ID: " + order.id());
-                            System.out.println("Status: " + order.status());
-                            System.out.println(order.message());
+                            printOrder(order);
                         } catch (PurchaseException e) {
                             System.out.println(e.getMessage());
                         }
@@ -269,19 +362,16 @@ public class ShopClient {
                         break;
                     }
 
-                    case "EXIT":
-                        return;
-
                     default:
-                        System.out.println("Unknown command.");
+                        System.out.println("Comando desconhecido.");
                 }
 
             } catch (RemoteException e) {
-                System.out.println("Request failed: " + e.getMessage());
+                System.out.println("Request falhou: " + e.getMessage());
 
                 connection = null;
 
-                System.out.println("Will reconnect on the next command. " + "Check your cart before retrying a modification.");
+                System.out.println("Reconexao acontecera no proximo comando. Cheque seu carrinho antes de tentar de novo uma modificacao.");
             }
         }
     }

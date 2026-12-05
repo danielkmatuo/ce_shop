@@ -63,7 +63,7 @@ public final class OrderStore {
 
     public Order getOrderStatus(UUID clientId, UUID orderId) throws Exception {
         if (clientId == null || orderId == null) {
-            throw new PurchaseException("Invalid client or order ID.");
+            throw new PurchaseException("Cliente invalido ou orderID invalido.");
         }
 
         syncOrders();
@@ -81,7 +81,7 @@ public final class OrderStore {
 
     public Order submit(UUID clientId, UUID orderId) throws Exception {
         if (clientId == null || orderId == null) {
-            throw new PurchaseException("Invalid client or order ID.");
+            throw new PurchaseException("Cliente invalido ou orderID invalido.");
         }
 
         String cartPath = cartStore.cartPath(clientId);
@@ -95,7 +95,7 @@ public final class OrderStore {
 
                 if (existing != null) {
                     if (!existing.clientId().equals(clientId)) {
-                        throw new PurchaseException("Order ID belongs to another client.");
+                        throw new PurchaseException("orderID pertence a outro cliente.");
                     }
 
                     return existing;
@@ -108,17 +108,17 @@ public final class OrderStore {
                 try {
                     data = zk.getData(cartPath, false, stat);
                 } catch (KeeperException.NoNodeException e) {
-                    throw new PurchaseException("Client cart does not exist.");
+                    throw new PurchaseException("Carrinho nao existe");
                 }
 
                 Cart cart = ZkUtils.deserialize(data, Cart.class);
 
                 if (cart.pendingOrderId() != null) {
-                    throw new PurchaseException("Your cart already has a pending order: " + cart.pendingOrderId());
+                    throw new PurchaseException("Seu carrinho ja tem um pedido pendente: " + cart.pendingOrderId());
                 }
 
                 if (cart.items().isEmpty()) {
-                    throw new PurchaseException("Cannot purchase an empty cart.");
+                    throw new PurchaseException("Nao e possivel realizar compra com um carrinho vazio.");
                 }
 
                 Order order = new Order(orderId, clientId, cart.items());
@@ -142,7 +142,12 @@ public final class OrderStore {
                         )
                     ));
 
-                    System.out.println("[ORDER] Submitted: " + orderId);
+                    System.out.printf(
+                        "[ORDER] Enviado: %s | Cliente: %s | Itens: %s%n",
+                        orderId,
+                        clientId,
+                        order.items()
+                    );
 
                     return order;
                 } catch (KeeperException.NodeExistsException | KeeperException.BadVersionException e) {

@@ -42,9 +42,9 @@ public class ShopServer implements Shop {
             return catalog.listProducts();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Interrupted", e);
+            throw new RemoteException("Interrompido", e);
         } catch (Exception e) {
-            throw new RemoteException("Could not retrieve products", e);
+            throw new RemoteException("Nao foi possivel recuperar produtos", e);
         }
     }
 
@@ -62,10 +62,10 @@ public class ShopServer implements Shop {
 
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Interrupted", e);
+            throw new RemoteException("Interrompido", e);
 
         } catch (Exception e) {
-            throw new RemoteException("Could not retrieve product", e);
+            throw new RemoteException("Nao foi possivel recuperar carrinho", e);
         }
     }
 
@@ -80,9 +80,9 @@ public class ShopServer implements Shop {
             cartStore.createCart(clientId);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Interrupted", e);
+            throw new RemoteException("Interrompido", e);
         } catch (Exception e) {
-            throw new RemoteException("Could not initialize cart", e);
+            throw new RemoteException("Nao foi possivel inicializar carrinho", e);
         }
     }
 
@@ -102,9 +102,9 @@ public class ShopServer implements Shop {
             return new CartSnapshot(cart, totalCents);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Interrupted", e);
+            throw new RemoteException("Interrompido", e);
         } catch (Exception e) {
-            throw new RemoteException("Could not retrieve cart", e);
+            throw new RemoteException("Nao foi possivel recuperar carrinho", e);
         }
     }
 
@@ -126,9 +126,9 @@ public class ShopServer implements Shop {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Interrupted", e);
+            throw new RemoteException("Interrompido", e);
         } catch (Exception e) {
-            throw new RemoteException("Could not submit order", e);
+            throw new RemoteException("Nao foi possivel enviar o pedido", e);
         }
     }
 
@@ -140,34 +140,34 @@ public class ShopServer implements Shop {
             throw e;
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Interrupted", e);
+            throw new RemoteException("Interrompido", e);
         } catch (Exception e) {
-            throw new RemoteException("Could not retrieve order", e);
+            throw new RemoteException("Nao foi possivel recuperar pedido", e);
         }
     }
 
     private String changeCart(UUID clientId, String productId, int delta) throws RemoteException {
         if (clientId == null) {
-            return "Invalid client ID.";
+            return "ID do cliente invalido.";
         }
 
         if (getProduct(productId) == null) {
-            return "Product not found.";
+            return "Produto nao encontrado.";
         }
 
         try {
             return cartStore.changeQuantity(clientId, productId, delta);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
-            throw new RemoteException("Interrupted", e);
+            throw new RemoteException("Interrompido", e);
         } catch (Exception e) {
-            throw new RemoteException("Could not modify cart", e);
+            throw new RemoteException("Nao foi possivel modificar o carrinho", e);
         }
     }
 
     public static void main(String[] args) throws Exception {
         if (args.length < 2 || args.length > 3) {
-            System.out.println("Usage: ShopServer <zkAddress> " + "<rmiPort> [barrierSize]");
+            System.out.println("Modo de uso: ShopServer <zkAddress> <rmiPort> [barrierSize]");
 
             return;
         }
@@ -178,7 +178,7 @@ public class ShopServer implements Shop {
         int barrierSize = args.length == 3 ? Integer.parseInt(args[2]) : 1;
 
         if (barrierSize <= 0) {
-            throw new IllegalArgumentException("Barrier size must be positive.");
+            throw new IllegalArgumentException("Tamanho da barreira deve ser positivo.");
         }
 
         CountDownLatch connected = new CountDownLatch(1);
@@ -195,7 +195,7 @@ public class ShopServer implements Shop {
 
         try {
             if (!connected.await(10, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("Could not connect to ZooKeeper");
+                throw new IllegalStateException("Nao foi possivel se conectar ao ZooKeeper");
             }
 
             Catalog catalog = new Catalog(zk);
@@ -234,12 +234,10 @@ public class ShopServer implements Shop {
                 try {
                     election.run(processor);
                 } catch (Exception e) {
-                    System.err.println("[ELECTION] Election worker failed.");
+                    System.err.printf("[ELECTION] Worker falhou no servidor %d.%n", rmiPort);
 
                     e.printStackTrace();
 
-                    // Fail-stop policy: do not leave a server
-                    // running with uncertain election state.
                     System.exit(1);
                 }
 
@@ -247,7 +245,7 @@ public class ShopServer implements Shop {
 
             electionThread.start();
 
-            System.out.println("Shop server ready at port " + rmiPort);
+            System.out.println("[SERVER] Servidor inicializado no port " + rmiPort);
 
         } catch (Exception e) {
             zk.close();
