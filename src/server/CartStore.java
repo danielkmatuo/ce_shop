@@ -54,7 +54,7 @@ public class CartStore {
 
     public String changeQuantity(UUID clientId, String productId, int delta) throws Exception {
         if (delta != 1 && delta != -1) {
-            throw new IllegalArgumentException("Invalid quantity delta.");
+            throw new IllegalArgumentException("Delta de quantidade invalido");
         }
 
         String path = cartPath(clientId);
@@ -69,7 +69,7 @@ public class CartStore {
                 Cart cart = ZkUtils.deserialize(data, Cart.class);
 
                 if (cart.pendingOrderId() != null) {
-                    return "Your cart has a pending order.";
+                    return "Seu carrinho tem um pedido pendente";
                 }
 
                 Map<String, Integer> items = new HashMap<>(cart.items());
@@ -77,13 +77,13 @@ public class CartStore {
                 int current = items.getOrDefault(productId, 0);
 
                 if (delta == -1 && current == 0) {
-                    return "Product is not in your cart.";
+                    return "Produto nao esta no seu carrinho.";
                 }
 
                 if (delta == 1 &&
                     current == Integer.MAX_VALUE) {
 
-                    return "Maximum quantity reached.";
+                    return "Quantidade maxima alcancada";
                 }
 
                 int quantity = current + delta;
@@ -99,10 +99,8 @@ public class CartStore {
                 try {
                     zk.multi(List.of(Op.check(lock.path(), 0), Op.setData(path, ZkUtils.serialize(updated), stat.getVersion())));
 
-                    return delta > 0 ? "Product added." : "Product removed.";
-                } catch (KeeperException.BadVersionException e) {
-                    // Conflicting version: read and retry.
-                }
+                    return delta > 0 ? "Produto adicionado." : "Produto removido.";
+                } catch (KeeperException.BadVersionException e) {}
             }
         }
     }

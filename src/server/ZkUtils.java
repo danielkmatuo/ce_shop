@@ -29,8 +29,6 @@ public final class ZkUtils {
     public static void createIfAbsent(ZooKeeper zk, String path, byte[] data) throws KeeperException, InterruptedException {
         try {
             zk.create(path, data, Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);
-        } catch (KeeperException.NodeExistsException e) {
-            // The node already exists.
-        }
+        } catch (KeeperException.NodeExistsException e) {}
     }
 }

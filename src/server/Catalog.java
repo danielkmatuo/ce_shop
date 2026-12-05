@@ -27,9 +27,14 @@ public class Catalog {
         ZkUtils.createIfAbsent(zk, PRODUCTS, new byte[0]);
 
         List<Product> initialProducts = List.of(
-            new Product("001", "Keyboard", 15000, 10),
-            new Product("002", "Mouse", 8000, 20),
-            new Product("003", "Monitor", 90000, 5)
+            new Product("001", "Mouse", 8000, 20),
+            new Product("002", "Monitor", 90000, 5)
+            new Product("003", "Teclado mecanico", 20000, 17),
+            new Product("004", "Teclado de membrana", 13000, 13),
+            new Product("005", "CPU Intel", 500000, 3)
+            new Product("006", "CPU AMD", 300000, 7)
+            new Product("007", "RAM DDR4", 9999999999900, 1),
+            new Product("008", "RAM DDR3", 1313131313000, 2),
         );
 
         for (Product p : initialProducts) {

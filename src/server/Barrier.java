@@ -25,7 +25,7 @@ public final class Barrier {
 
     public Barrier(ZooKeeper zk, int size) {
         if (size <= 0) {
-            throw new IllegalArgumentException("Barrier size must be positive.");
+            throw new IllegalArgumentException("Tamanho da barreira deve ser positivo.");
         }
 
         this.zk = zk;
@@ -34,7 +34,7 @@ public final class Barrier {
 
      private void ensureConnected() {
         if (zk.getState() != ZooKeeper.States.CONNECTED) {
-            throw new IllegalStateException("ZooKeeper session is not connected.");
+            throw new IllegalStateException("Nao conectado a uma sessao do ZooKeeper");
         }
     }   
 
@@ -47,19 +47,19 @@ public final class Barrier {
         byte[] configured = zk.getData(ROOT, false, null);
 
         if (!Arrays.equals(expected, configured)) {
-            throw new IllegalStateException("Servers have different barrier sizes.");
+            throw new IllegalStateException("Servidores tem tamanhos diferentes de barreira");
         }
     }
 
     public void enter() throws KeeperException, InterruptedException {
         if (zk.exists(READY, false) != null) {
-            System.out.println("[BARRIER] Already released.");
+            System.out.println("[BARRIER] Ja liberada.");
 
             return;
         }
 
         String participant = zk.create(ROOT + "/participant-", new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
-        System.out.println("[BARRIER] Joined: " + participant);
+        System.out.println("[BARRIER] Se juntou: " + participant);
 
         while (true) {
             ensureConnected();
@@ -69,7 +69,7 @@ public final class Barrier {
             List<String> children = zk.getChildren(ROOT, event -> changed.countDown());
 
             if (children.contains("ready")) {
-                System.out.println("[BARRIER] Released.");
+                System.out.println("[BARRIER] Liberada.");
 
                 return;
             }
@@ -81,7 +81,7 @@ public final class Barrier {
                 continue;
             }
 
-            System.out.printf("[BARRIER] Waiting: %d/%d servers.%n", participants.size(), size);
+            System.out.printf("[BARRIER] Esperando: %d/%d servidores.%n", participants.size(), size);
 
             while (!changed.await(1, TimeUnit.SECONDS)) {
                 ensureConnected();
@@ -101,17 +101,9 @@ public final class Barrier {
         try {
             zk.multi(operations);
 
-            System.out.println("[BARRIER] Startup threshold reached.");
-
+            System.out.println("[BARRIER] Limite de inicializacao alcancado.");
         } catch (KeeperException.NodeExistsException e) {
-
-            // Another server released the barrier.
-
-        } catch (KeeperException.NoNodeException e) {
-
-            // A participant disappeared.
-            // Recheck the barrier condition.
-        }
+        } catch (KeeperException.NoNodeException e) {}
     }
 
 }

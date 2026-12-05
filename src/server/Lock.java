@@ -86,13 +86,13 @@ public final class Lock implements AutoCloseable {
             int index = contenders.indexOf(name);
 
             if (index == -1) {
-                throw new IllegalStateException("Lock contender no longer exists.");
+                throw new IllegalStateException("Competidor a trava nao existe mais");
             }
 
             if (index == 0) {
                 ensureConnected();
 
-                System.out.println("[LOCK] Acquired: " + path);
+                System.out.println("[LOCK] Adquirido: " + path);
 
                 return;
             }
@@ -107,7 +107,7 @@ public final class Lock implements AutoCloseable {
                 continue;
             }
 
-            System.out.println("[LOCK] Waiting: " + path + " for " + predecessor);
+            System.out.println("[LOCK] Esperando: " + path + " por " + predecessor);
 
             while (!changed.await(1, TimeUnit.SECONDS)) {
                 ensureConnected();
@@ -117,7 +117,7 @@ public final class Lock implements AutoCloseable {
 
     private void ensureConnected() {
         if (zk.getState() != ZooKeeper.States.CONNECTED) {
-            throw new IllegalStateException("ZooKeeper session is not connected.");
+            throw new IllegalStateException("Nao conectado a uma sessao do ZooKeeper");
         }
     }
 
@@ -126,10 +126,10 @@ public final class Lock implements AutoCloseable {
         try {
             zk.delete(path, -1);
 
-            System.out.println("[LOCK] Released: " + path);
+            System.out.println("[LOCK] Liberado: " + path);
 
         } catch (KeeperException.NoNodeException | KeeperException.SessionExpiredException e) {
-            System.out.println("[LOCK] No longer owned: " + path);
+            System.out.println("[LOCK] Nao mais pertencido: " + path);
         } catch (KeeperException | InterruptedException e) {
             invalidateSession(zk, e);
             throw e;

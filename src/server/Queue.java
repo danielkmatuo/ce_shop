@@ -33,7 +33,7 @@ public final class Queue {
 
     private void ensureConnected() {
         if (zk.getState() != ZooKeeper.States.CONNECTED) {
-            throw new IllegalStateException("ZooKeeper session is not connected.");
+            throw new IllegalStateException("Nao conectado a uma sessao ZooKeeper.");
         }
     }
 
@@ -73,10 +73,7 @@ public final class Queue {
 
             try {
                 return readFirst(children);
-            } catch (KeeperException.NoNodeException e) {
-                // The first entry disappeared.
-                // Re-evaluate the queue.
-            }
+            } catch (KeeperException.NoNodeException e) {}
         }
     }
 
@@ -99,7 +96,7 @@ public final class Queue {
                 continue;
             }
 
-            System.out.println("[QUEUE] Waiting for orders.");
+            System.out.println("[QUEUE] Esperando pedidos.");
 
             while (!changed.await(1, TimeUnit.SECONDS)) {
                 ensureConnected();

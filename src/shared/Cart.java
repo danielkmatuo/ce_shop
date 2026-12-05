@@ -12,11 +12,11 @@ public record Cart(Map<String, Integer> items, String pendingOrderId) implements
             int quantity = item.getValue();
 
             if (!productId.matches("[0-9]+")) {
-                throw new IllegalArgumentException("Invalid product ID: " + productId);
+                throw new IllegalArgumentException("ID do produto invalido: " + productId);
             }
 
             if (quantity <= 0) {
-                throw new IllegalArgumentException("Invalid quantity for product: " + productId);
+                throw new IllegalArgumentException("Quantidade invalida para o produto: " + productId);
             }
         }
     }
