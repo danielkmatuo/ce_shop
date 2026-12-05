@@ -33,28 +33,29 @@ public final class OrderProcessor {
         }
 
         if (zk.getState() != ZooKeeper.States.CONNECTED) {
-            throw new IllegalStateException("ZooKeeper session is not connected.");
+            throw new IllegalStateException("Nao conectado a uma sessao do ZooKeeper.");
         }
 
         if (zk.exists(leaderPath, false) == null) {
-            throw new IllegalStateException("Leadership has been lost.");
+            throw new IllegalStateException("Lideranca perdida.");
         }
     }
 
     public void run(String leaderPath) throws Exception {
-        System.out.println("[PROCESSOR] Started.");
+        System.out.println("[PROCESSOR] Inicializado.");
 
         while (true) {
             ensureLeadership(leaderPath);
 
             Queue.Entry entry = queue.awaitHead();
+            System.out.println("[QUEUE] Processando inicio da fila: " + entry.orderId());
 
             ensureLeadership(leaderPath);
 
             try {
                 process(entry, leaderPath);
             } catch (KeeperException.BadVersionException e) {
-                System.out.println("[PROCESSOR] Version conflict. Retrying.");
+                System.out.println("[PROCESSOR] Conflito de versao. Repetindo procedimento.");
             }
         }
     }
@@ -76,7 +77,7 @@ public final class OrderProcessor {
             Order order = ZkUtils.deserialize(zk.getData(orderPath, false, orderStat), Order.class);
 
             if (order.status() != Order.Status.PENDING) {
-                throw new IllegalStateException("Queue contains a finalized order.");
+                throw new IllegalStateException("Fila possui um pedido finalizado.");
             }
 
             Stat cartStat = new Stat();
@@ -84,7 +85,7 @@ public final class OrderProcessor {
             Cart cart = ZkUtils.deserialize(zk.getData(cartPath, false, cartStat), Cart.class);
 
             if (!order.id().toString().equals(cart.pendingOrderId()) || !order.items().equals(cart.items())) {
-                throw new IllegalStateException("Order and frozen cart do not match.");
+                throw new IllegalStateException("Pedido e carrinho congelado nao sao iguais.");
             }
 
             List<Op> inventoryUpdates = new ArrayList<>();
@@ -104,7 +105,7 @@ public final class OrderProcessor {
                     product = catalog.getProduct(productId, productStat);
 
                 } catch (KeeperException.NoNodeException e) {
-                    rejection = "Product not found: " + productId;
+                    rejection = "Produto nao encontrado: " + productId;
                     break;
                 }
 
@@ -112,7 +113,7 @@ public final class OrderProcessor {
                     Op.check(catalog.productPath(productId), productStat.getVersion()));
 
                 if (product.stock() < quantity) {
-                    rejection = "Insufficient stock for product: " + productId;
+                    rejection = "Falta de estoque para o produto: " + productId;
                     break;
                 }
 
@@ -131,7 +132,7 @@ public final class OrderProcessor {
                     ? Order.Status.COMPLETED
                     : Order.Status.REJECTED,
                 completed
-                    ? "Purchase completed."
+                    ? "Compra finalizada."
                     : rejection
             );
 
@@ -159,7 +160,12 @@ public final class OrderProcessor {
 
             zk.multi(transaction);
 
-            System.out.println("[PROCESSOR] Order " + order.id() + ": " + result.status());
+            System.out.printf(
+                "[PROCESSOR] Pedido %s: %s | %s%n",
+                order.id(),
+                result.status(),
+                result.message()
+            );
         }
     }
 }
