@@ -31,7 +31,7 @@ public final class LeaderElection {
 
     private void ensureConnected() {
         if (zk.getState() != ZooKeeper.States.CONNECTED) {
-            throw new IllegalStateException("ZooKeeper session is not connected.");
+            throw new IllegalStateException("Nao conectado a uma sessao ZooKeeper");
         }
     }
 
@@ -46,7 +46,7 @@ public final class LeaderElection {
             int index = candidates.indexOf(name);
 
             if (index == -1) {
-                throw new IllegalStateException("Election candidate no longer exists.");
+                throw new IllegalStateException("Candidato para eleicao nao existe mais.");
             }
 
             if (index == 0) {
@@ -64,9 +64,9 @@ public final class LeaderElection {
                 continue;
             }
 
-            System.out.println("[ELECTION] Role: FOLLOWER" + " (server " + serverPort + ")");
+            System.out.println("[ELECTION] Funcao: SEGUIDOR" + " (servidor " + serverPort + ")");
 
-            System.out.println("[ELECTION] Watching: " + predecessor);
+            System.out.println("[ELECTION] Assistindo: " + predecessor);
 
             while (!changed.await(1, TimeUnit.SECONDS)) {
                 ensureConnected();
@@ -81,7 +81,7 @@ public final class LeaderElection {
 
         String path = zk.create(ROOT + "/n-", data, Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
 
-        System.out.println("[ELECTION] Joined: " + path + " (server " + serverPort + ")");
+        System.out.println("[ELECTION] Se juntou: " + path + " (servidor " + serverPort + ")");
 
         awaitLeadership(path);
 
@@ -98,14 +98,14 @@ public final class LeaderElection {
         });
 
         if (stat == null) {
-            throw new IllegalStateException("Leadership candidate disappeared.");
+            throw new IllegalStateException("Candidato a lideranca sumiu.");
         }
 
         ensureConnected();
 
-        System.out.println("[ELECTION] Role: LEADER" + " (server " + serverPort + ")");
+        System.out.println("[ELECTION] Funcao: LIDER" + " (servidor " + serverPort + ")");
 
-        System.out.println("[ELECTION] Leader candidate: " + path);
+        System.out.println("[ELECTION] Candidato a lider: " + path);
 
         processor.run(path);
     }

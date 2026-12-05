@@ -25,7 +25,7 @@ public final class ServerDirectory {
 
         String path = zk.create(ROOT + "/server-", endpoint.getBytes(StandardCharsets.UTF_8), Ids.OPEN_ACL_UNSAFE, CreateMode.EPHEMERAL_SEQUENTIAL);
 
-        System.out.println("[DISCOVERY] Registered: " + path + " (" + host + ":" + port + ")");
+        System.out.println("[DISCOVERY] Registrado: " + path + " (" + host + ":" + port + ")");
     }
 
     public static List<Endpoint> discover(ZooKeeper zk) throws KeeperException, InterruptedException {

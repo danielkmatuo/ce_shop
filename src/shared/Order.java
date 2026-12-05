@@ -20,7 +20,7 @@ public record Order(UUID id, UUID clientId, Map<String, Integer> items, Status s
         items = new Cart(items, null).items();
 
         if (items.isEmpty()) {
-            throw new IllegalArgumentException("Order cannot be empty.");
+            throw new IllegalArgumentException("Pedido nao pode estar em branco.");
         }
     }
 
@@ -30,7 +30,7 @@ public record Order(UUID id, UUID clientId, Map<String, Integer> items, Status s
             clientId,
             items,
             Status.PENDING,
-            "Order submitted."
+            "Pedido enviado."
         );
     }
 }
