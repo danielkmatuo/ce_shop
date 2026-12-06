@@ -1,0 +1,12 @@
+<!-- Logs internos do ZooKeeper/RMI apenas em WARN: evita o spam de DEBUG
+     ("Got ping response...") no terminal do cliente e do servidor. -->
+<configuration>
+  <appender name="CONSOLE" class="ch.qos.logback.core.ConsoleAppender">
+    <encoder>
+      <pattern>%d{HH:mm:ss} %-5level %logger{20} - %msg%n</pattern>
+    </encoder>
+  </appender>
+  <root level="WARN">
+    <appender-ref ref="CONSOLE"/>
+  </root>
+</configuration>

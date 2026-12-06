@@ -25,6 +25,7 @@ set "RESULT=%ERRORLEVEL%"
 if not "%RESULT%"=="0" goto cleanup
 
 java -cp "%BUILD_DIR%;%ZK_HOME%\lib\*" ^
+     -Dlogback.configurationFile=conf/logback.xml ^
      client.ShopClient %*
 
 set "RESULT=%ERRORLEVEL%"
