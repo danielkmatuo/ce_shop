@@ -19,4 +19,5 @@ javac -cp "$ZK_HOME/lib/*" \
       src/client/ShopClient.java
 
 java -cp "$BUILD_DIR:$ZK_HOME/lib/*" \
+     -Dlogback.configurationFile=conf/logback.xml \
      client.ShopClient "$@"
