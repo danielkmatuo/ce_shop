@@ -26,6 +26,32 @@ public final class ZkUtils {
         }
     }
 
+    /**
+     * Atraso opcional para DEMONSTRACAO: mantem o lock por alguns ms para que a
+     * disputa pelo lock fique visivel ("[LOCK] Esperando").
+     * Ative com: set CE_SHOP_DEMO_DELAY_MS=5000 (ou -Dce_shop.demoDelayMs=5000).
+     */
+    public static long demoDelayMs() {
+        Long property = Long.getLong("ce_shop.demoDelayMs");
+        if (property != null) {
+            return Math.max(0, property);
+        }
+        String env = System.getenv("CE_SHOP_DEMO_DELAY_MS");
+        try {
+            return env == null ? 0 : Math.max(0, Long.parseLong(env.trim()));
+        } catch (NumberFormatException e) {
+            return 0;
+        }
+    }
+
+    public static void demoPause(String what) throws InterruptedException {
+        long ms = demoDelayMs();
+        if (ms > 0) {
+            System.out.printf("[DEMO] %s: segurando o lock por %d ms%n", what, ms);
+            Thread.sleep(ms);
+        }
+    }
+
     public static void createIfAbsent(ZooKeeper zk, String path, byte[] data) throws KeeperException, InterruptedException {
         try {
             zk.create(path, data, Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT);

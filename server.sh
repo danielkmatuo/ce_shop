@@ -19,5 +19,6 @@ javac -cp "$ZK_HOME/lib/*" \
       src/server/ShopServer.java
 
 java -cp "$BUILD_DIR:$ZK_HOME/lib/*" \
+     -Dlogback.configurationFile=conf/logback.xml \
      -Djava.rmi.server.hostname=localhost \
      server.ShopServer "$@"

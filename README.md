@@ -70,7 +70,7 @@ If an RMI call fails, the client attempts to reconnect on the next shopping comm
 |---|---|
 | Java RMI | Remote shopping operations. |
 | Distributed barrier | Synchronizes initial server startup. |
-| Distributed locks | Protect cart updates and purchase finalization. |
+| Distributed locks | Protect cart updates (per client) and stock (per product, shared by the leader's sales and `RESTOCK`; acquired in ascending id order to avoid deadlock). |
 | Persistent FIFO queue | Stores pending purchase requests. |
 | Leader election | Selects the sole purchase processor and enables replacement after failure. |
 | Atomic transactions | Update inventory, order, cart and queue together. |
@@ -174,7 +174,7 @@ Se uma chamada RMI falhar, o cliente tenta se reconectar no próximo comando de 
 |---|---|
 | Java RMI | Operações remotas da loja. |
 | Barreira distribuída | Sincroniza a inicialização dos servidores. |
-| Locks distribuídos | Protegem as alterações do carrinho e a finalização de compras. |
+| Locks distribuídos | Protegem o carrinho (por cliente) e o estoque (por produto, disputado pelas vendas do líder e pelo `RESTOCK`; adquiridos em ordem crescente de id para evitar deadlock). |
 | Fila FIFO persistente | Armazena as solicitações de compra pendentes. |
 | Eleição de líder | Seleciona o único processador de compras e permite sua substituição em caso de falha. |
 | Transações atômicas | Atualizam estoque, compra, carrinho e fila em conjunto. |
@@ -201,6 +201,32 @@ tests\run_tests.bat
 ```
 
 Os scripts compilam a aplicação e iniciam processos temporários e isolados do ZooKeeper e dos servidores da loja. Não é necessário iniciar a aplicação manualmente. Os testes abrangem RMI, comandos do cliente, carrinhos, locks, barreiras, filas, compras, concorrência pelo estoque, substituição do líder, descoberta e persistência após a reinicialização dos servidores da loja.
+
+### Console de administração
+
+A reposição de estoque é um papel separado do comprador: o cliente usa a interface RMI `Shop` e o administrador usa `ShopAdmin` (cada servidor publica as duas no RMI Registry).
+
+```bat
+admin.bat localhost:2181
+```
+
+| Comando | Descrição |
+|---|---|
+| `LIST` | Lista produtos e estoque. |
+| `RESTOCK <id> <n>` | Repõe `n` unidades do produto (usa o lock distribuído do produto). |
+| `SERVERS` | Lista os servidores registrados no ZooKeeper. |
+| `HELP` / `EXIT` | Ajuda / encerra. |
+
+### Demonstração do lock distribuído
+
+Antes de iniciar os servidores, ative um atraso de demonstração que mantém o lock de estoque por alguns segundos:
+
+```bat
+set CE_SHOP_DEMO_DELAY_MS=5000
+server.bat localhost:2181 1099 2
+```
+
+(Linux: `CE_SHOP_DEMO_DELAY_MS=5000 ./server.sh localhost:2181 1099 2`.) Em um cliente, execute `ADD 002` e `BUY`; logo em seguida, no `admin.bat`, `RESTOCK 002 10`. O servidor que executa o `RESTOCK` exibe `[LOCK] Esperando ...` até o líder concluir a venda; depois a reposição é aplicada. Sem a variável, o atraso é zero.
 
 ### Demonstração de tolerância a falhas
 

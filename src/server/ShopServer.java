@@ -10,6 +10,7 @@ import shared.ServerDirectory;
 
 import java.util.UUID;
 import java.util.List;
+import java.rmi.Remote;
 import java.rmi.RemoteException;
 import java.rmi.registry.Registry;
 import java.rmi.registry.LocateRegistry;
@@ -17,10 +18,11 @@ import java.rmi.server.UnicastRemoteObject;
 
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
-import java.util.concurrent.atomic.AtomicInteger;
 
 import org.apache.zookeeper.ZooKeeper;
 import org.apache.zookeeper.KeeperException;
+import org.apache.zookeeper.CreateMode;
+import org.apache.zookeeper.ZooDefs.Ids;
 
 import server.CartStore;
 import server.ZkUtils;
@@ -30,10 +32,18 @@ import org.apache.zookeeper.Watcher;
 public class ShopServer implements Shop {
     private final Catalog catalog;
     private final CartStore cartStore; 
-    private final AtomicInteger nextClientNumber = new AtomicInteger(1);
+    private final ZooKeeper zk;
+
+    private static final String CLIENTS = "/ce_shop/clients";
     private final OrderStore orderStore;
 
-    public ShopServer(Catalog catalog, CartStore cartStore, OrderStore orderStore) {
+    // Referencias estaticas: sem elas o objeto remoto e o Registry ficam so em
+    // variaveis locais do main() e podem ser coletados pelo GC
+    // (java.rmi.NoSuchObjectException: no such object in table).
+    private static final List<Object> KEEP_ALIVE = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+    public ShopServer(ZooKeeper zk, Catalog catalog, CartStore cartStore, OrderStore orderStore) {
+        this.zk = zk;
         this.catalog = catalog;
         this.cartStore = cartStore;
         this.orderStore = orderStore;
@@ -74,7 +84,18 @@ public class ShopServer implements Shop {
 
     @Override
     public int registerClient() throws RemoteException {
-        return nextClientNumber.getAndIncrement();
+        // Numero GLOBAL do cliente: um no sequencial do ZooKeeper, igual em todos os
+        // servidores (antes cada servidor tinha seu proprio contador).
+        try {
+            String path = zk.create(CLIENTS + "/client-", new byte[0], Ids.OPEN_ACL_UNSAFE, CreateMode.PERSISTENT_SEQUENTIAL);
+
+            return Integer.parseInt(path.substring(path.length() - 10)) + 1;
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new RemoteException("Interrompido", e);
+        } catch (Exception e) {
+            throw new RemoteException("Nao foi possivel registrar o cliente", e);
+        }
     }
 
     @Override
@@ -222,13 +243,29 @@ public class ShopServer implements Shop {
             barrier.initialize();
             barrier.enter();
 
-            ShopServer server = new ShopServer(catalog, cartStore, orderStore);
+            ZkUtils.createIfAbsent(zk, CLIENTS, new byte[0]);
+
+            ShopServer server = new ShopServer(zk, catalog, cartStore, orderStore);
 
             Shop stub = (Shop) UnicastRemoteObject.exportObject(server, 0);
 
             Registry registry = LocateRegistry.createRegistry(rmiPort);
 
             registry.rebind("Shop", stub);
+
+            // Objeto RMI separado para o papel de administrador
+            AdminService adminService = new AdminService(catalog);
+
+            Remote adminStub = UnicastRemoteObject.exportObject(adminService, 0);
+
+            registry.rebind("ShopAdmin", adminStub);
+
+            KEEP_ALIVE.add(adminService);
+            KEEP_ALIVE.add(adminStub);
+
+            KEEP_ALIVE.add(server);
+            KEEP_ALIVE.add(stub);
+            KEEP_ALIVE.add(registry);
 
             String host = System.getProperty("java.rmi.server.hostname", "localhost");
             ServerDirectory.register(zk, host, rmiPort);
@@ -249,6 +286,10 @@ public class ShopServer implements Shop {
             electionThread.start();
 
             System.out.println("[SERVER] Servidor inicializado no port " + rmiPort);
+
+            if (ZkUtils.demoDelayMs() > 0) {
+                System.out.println("[DEMO] Atraso de demonstracao ativo: " + ZkUtils.demoDelayMs() + " ms com o lock de estoque.");
+            }
 
         } catch (Exception e) {
             zk.close();

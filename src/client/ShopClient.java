@@ -159,7 +159,8 @@ public class ShopClient {
                     return new Connection(shop, number);
 
                 } catch (RemoteException | NotBoundException e) {
-                    System.out.println("Servidor indisponivel: " + endpoint.host() + ":" + endpoint.port());
+                    System.out.println("Servidor indisponivel: " + endpoint.host() + ":" + endpoint.port()
+                        + " (" + e.getClass().getSimpleName() + ": " + e.getMessage() + ")");
                 }
             }
 
@@ -309,16 +310,11 @@ public class ShopClient {
                         }
 
                         System.out.println("Enviando pedido: " + retryOrderId);
-                        printOrder(order);
 
                         try {
                             Order order = shop.buy(clientId, retryOrderId);
 
-                            System.out.println("orderID: " + order.id());
-
-                            System.out.println("Status: " + order.status());
-
-                            System.out.println(order.message());
+                            printOrder(order);
 
                             retryOrderId = null;
                         } catch (PurchaseException e) {
