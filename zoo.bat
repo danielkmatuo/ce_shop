@@ -1,12 +1,14 @@
 @echo off
 setlocal
 
+if defined ZK_HOME if not exist "%ZK_HOME:"=%\lib\zookeeper*.jar" set "ZK_HOME="
 if not defined ZK_HOME (
-    echo Please configure ZK_HOME.
-    exit /b 1
+    set "ZK_HOME=C:\temp\apache-zookeeper-3.9.7-bin"
+    if defined ZK if exist "%ZK:"=%\lib\zookeeper*.jar" set "ZK_HOME=%ZK:"=%"
 )
+for %%D in ("%ZK_HOME:"=%") do set "ZK_HOME=%%~fD"
 
-if not exist "%ZK_HOME%\lib\" (
+if not exist "%ZK_HOME%\lib\zookeeper*.jar" (
     echo Invalid ZooKeeper installation.
     exit /b 1
 )
